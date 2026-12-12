@@ -93,6 +93,7 @@ test('OAuth PKCE exchange, protected Streamable HTTP, CSRF and revocation', asyn
   const headers = { cookie: '__Host-review=' + session, origin: auth.config.baseUrl };
   const review = url + '/review/' + op.operation_id;
   const page = await (await fetch(review, { headers })).text();
+  assert.equal((await fetch(review, { headers })).headers.get('referrer-policy'), 'same-origin');
   assert.match(page, /Add Google Meet/);
   assert.match(page, /&lt;test&gt;/);
   const open = await fetch(review + '?calendar=open', { headers, redirect: 'manual' });

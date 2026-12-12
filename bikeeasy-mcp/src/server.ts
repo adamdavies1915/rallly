@@ -244,7 +244,6 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
       const { summary, status, result } = operation;
       if (operation.kind === 'event') {
         res.set({
-          'Referrer-Policy': 'no-referrer',
           'Content-Security-Policy':
             "default-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; base-uri 'none'",
         });
