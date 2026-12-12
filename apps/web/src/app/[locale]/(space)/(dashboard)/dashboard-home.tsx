@@ -1,11 +1,13 @@
 import { Tile, TileDescription, TileGrid, TileTitle } from "@rallly/ui/tile";
 import {
+  ArrowUpRightIcon,
   BarChart2Icon,
   CalendarIcon,
   CreditCardIcon,
   PlusIcon,
   SettingsIcon,
   UsersIcon,
+  VideoIcon,
 } from "lucide-react";
 import { Trans } from "react-i18next/TransWithoutContext";
 import { HoverPrefetchLink } from "@/components/hover-prefetch-link";
@@ -22,6 +24,7 @@ import { isFeatureEnabled } from "@/lib/feature-flags/server";
 import { PasswordSetupAlert } from "./password-setup-alert";
 
 export async function DashboardHome({
+  showInterviews,
   openPollCount,
   openPollUsage,
   upcomingEventCount,
@@ -31,6 +34,7 @@ export async function DashboardHome({
   canManageBilling,
   canManageMembers,
 }: {
+  showInterviews: boolean;
   openPollCount: number;
   /** The organizer's own usage, which replaces the space-wide count while a limit applies */
   openPollUsage: OpenPollUsage | null;
@@ -151,6 +155,32 @@ export async function DashboardHome({
                 />
               </TileDescription>
             </Tile>
+
+            {showInterviews ? (
+              <Tile
+                render={
+                  <a
+                    href="https://rallly-mcp.bikeeasy.org/organize"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                }
+              >
+                <VideoIcon className="size-5 text-muted-foreground" />
+                <TileTitle>
+                  <Trans
+                    t={t}
+                    i18n={i18n}
+                    ns="app"
+                    i18nKey="bikeEasyInterviews"
+                    defaults="Interviews"
+                  />
+                </TileTitle>
+                <TileDescription>
+                  <ArrowUpRightIcon className="size-4" aria-hidden="true" />
+                </TileDescription>
+              </Tile>
+            ) : null}
           </TileGrid>
         </div>
         <div className="space-y-4">

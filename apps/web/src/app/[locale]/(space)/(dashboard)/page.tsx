@@ -31,6 +31,7 @@ export default async function Page() {
 
   return (
     <DashboardHome
+      showInterviews={space.id === process.env.BIKEEASY_INTERVIEW_SPACE_ID}
       openPollCount={pollStatusCounts.open}
       openPollUsage={openPollUsage}
       upcomingEventCount={upcomingEventCount}
