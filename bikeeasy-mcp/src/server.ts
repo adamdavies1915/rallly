@@ -77,7 +77,7 @@ function tools(s: Scheduling) {
   );
   tool(
     'pick_final_slot',
-    'Prepare Calendar and Meet invitations for browser approval. For interviews supply interview with candidate and two board members and list all three attendees. Omit interview for internal meetings. Leave weekly polls open until all interviews are arranged.',
+    'Prepare a private Google Calendar draft link. The organizer must check conflicts, verify Google Meet, send and confirm manually. For interviews supply interview with candidate and two board members and list all three attendees. Omit interview for internal meetings. Leave weekly polls open until all interviews are arranged.',
     scheduleSchema,
     (i) => s.prepareEvent(i),
   );
@@ -239,8 +239,61 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
       return;
     }
     const s = scoped(owner);
+    const operation = s.planResult(id);
     if (req.method === 'GET') {
-      const { summary, status, result } = s.planResult(id);
+      const { summary, status, result } = operation;
+      if (operation.kind === 'event') {
+        res.set({
+          'Referrer-Policy': 'no-referrer',
+          'Content-Security-Policy':
+            "default-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; base-uri 'none'",
+        });
+        if (req.query.calendar === 'open') {
+          try {
+            res.redirect(302, await s.calendarDraft(id));
+          } catch {
+            res
+              .status(409)
+              .send(
+                'Unable to confirm this slot. Recheck the poll, votes and reservation before scheduling.',
+              );
+          }
+          return;
+        }
+        const details = summary as {
+          title: string;
+          organizer: string;
+          attendees: string[];
+          timezone: string;
+          start: string;
+          end: string;
+        };
+        const fmt = new Intl.DateTimeFormat('en-US', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: details.timezone,
+        });
+        res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bike Easy Scheduling</title><link rel="stylesheet" href="/info.css"></head>
+        <body><header>Bike Easy Scheduling</header><main><h1>${escapeHtml(details.title)}</h1>
+        <p>${fmt.formatRange(new Date(details.start), new Date(details.end))} (${escapeHtml(details.timezone)})</p>
+        <p>Organizer · ${escapeHtml(owner.email)}<br>Attendees · ${escapeHtml(details.attendees.join(', '))}</p>
+        ${
+          status === 'pending'
+            ? `<h2>Send with Google Meet</h2>
+        <ol><li>Check for calendar conflicts and existing invitations. Each click opens a new draft.</li>
+        <li>Check the Google account and guest list. If there’s no unique Meet link, click <strong>Add Google Meet video conferencing</strong>.</li>
+        <li>Choose <strong>Save</strong>, then <strong>Send</strong>. Return here to record it.</li></ol>
+        <p><a target="_blank" rel="noopener noreferrer" href="?calendar=open">Open in Google Calendar ↗</a></p>
+        <p>Tip: In Google Calendar settings, open Event settings and enable automatic Google Meet conferencing.</p>
+        <form method="post"><input type="hidden" name="csrf" value="${session.csrf}">
+        <label><input type="checkbox" required name="confirmed" value="meet"> I sent this invitation with a unique Google Meet link.</label>
+        <p><button>Mark as sent</button></p></form><p>This records your confirmation. It won’t send a second invitation.</p>`
+            : status === 'sent'
+              ? 'Invitation recorded as sent. Check Google Calendar for guest responses.'
+              : 'Check the event in Google Calendar before retrying.'
+        }</main></body></html>`);
+        return;
+      }
       res.send(
         '<h1>Bike Easy approval</h1><pre>' +
           escapeHtml(JSON.stringify({ summary, status, result }, null, 2)) +
@@ -262,7 +315,11 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
       res.sendStatus(403);
       return;
     }
-    await s.execute(id);
+    if (operation.kind === 'event' && req.body.confirmed !== 'meet') {
+      res.sendStatus(400);
+      return;
+    }
+    await s.execute(id, operation.kind === 'event' ? 'confirm-meet' : 'invite');
     res.redirect(303, '/review/' + id);
   });
   app.use((_: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {

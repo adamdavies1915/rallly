@@ -44,15 +44,6 @@ function setup() {
     options,
     participants,
   });
-  const sends: any[] = [];
-  const calendars: Record<string, { busy: { start: string; end: string }[] }> = {
-    [config.organizer]: { busy: [] },
-  };
-  s.google = async (path, method, body) => {
-    if (path === 'freeBusy') return { calendars };
-    sends.push(body);
-    return { id: 'mock' };
-  };
   async function create(name: string) {
     const result = await issue(
       s,
@@ -61,10 +52,10 @@ function setup() {
     assert.ok('private_url' in result);
     return result.private_url.split('#')[1];
   }
-  return { s, create, sends, calendars, participants };
+  return { s, create, participants };
 }
-test('two candidates compete, overlap excluded, panel rotates, approval sends once', async () => {
-  const { s, create, sends } = setup();
+test('two candidates compete, overlap excluded, panel rotates, draft stays pending until organizer confirms Meet', async () => {
+  const { s, create } = setup();
   const a = await create('a'),
     b = await create('b');
   assert.equal(a, await create('a'));
@@ -81,17 +72,18 @@ test('two candidates compete, overlap excluded, panel rotates, approval sends on
   await visit(s, [a, b][1 - winner], next.slots[0].selection);
   const bookings = listBookings(s, 'p');
   assert.equal(new Set(bookings.flatMap((i) => ('board_members' in i ? i.board_members : []))).size, 3);
-  assert.equal(sends.length, 0);
+
   assert.ok('operation' in bookings[0]);
   const plan = bookings[0].operation.operation_id;
-  await s.execute(plan);
-  assert.equal(sends[0].attendees.length, 3);
-  await assert.rejects(s.execute(plan));
+  const url = new URL(await s.calendarDraft(plan));
+  assert.equal(url.searchParams.get('add')?.split(',').length, 3);
+  assert.equal(s.planResult(plan).status, 'pending');
+  await s.execute(plan, 'confirm-meet');
+  await assert.rejects(s.calendarDraft(plan));
   assert.throws(() => revoke(s, bookings[0].booking_id));
-  assert.equal(sends.length, 1);
 });
 test('revocation invalidates pending plan and token, recheck changed votes', async () => {
-  const { s, create, participants, sends } = setup();
+  const { s, create, participants } = setup();
   const a = await create('a');
   const data = await visit(s, a);
   assert.ok(data && 'slots' in data && data.slots);
@@ -99,22 +91,20 @@ test('revocation invalidates pending plan and token, recheck changed votes', asy
   const item = listBookings(s, 'p')[0];
   assert.ok('operation' in item);
   for (const p of participants) p.votes[0].type = 'no';
-  await assert.rejects(s.execute(item.operation!.operation_id));
+  await assert.rejects(s.calendarDraft(item.operation!.operation_id));
   revoke(s, item.booking_id);
   assert.equal(await visit(s, a), null);
-  assert.equal(sends.length, 0);
+
   assert.deepEqual(listBookings(s, 'p'), []);
 });
-test('visible calendar conflicts and no tentative panelists', async () => {
-  const { s, create, calendars } = setup();
-  const block = { start: '2099-02-02T16:00:00Z', end: '2099-02-02T17:00:00Z' };
-  calendars[board[1]] = { busy: [block] };
-  calendars[board[2]] = { busy: [block] };
+test('tentative votes cannot fill a panel and changed votes invalidate a selection', async () => {
+  const { s, create, participants } = setup();
+  for (const p of participants.slice(1)) for (const vote of p.votes.slice(0, 2)) vote.type = 'ifNeedBe';
   const a = await create('a');
   const data = await visit(s, a);
   assert.ok(data && 'slots' in data && data.slots);
   assert.equal(data.slots.length, 1);
-  calendars[s.actor.email].busy.push({ start: block.end, end: '2099-02-02T18:00:00Z' });
+  for (const p of participants.slice(0, 2)) p.votes[2].type = 'no';
   assert.deepEqual(await visit(s, a, data.slots[0].selection), { status: 'unavailable' });
 });
 test('private booking links are isolated across members of a shared poll', async () => {

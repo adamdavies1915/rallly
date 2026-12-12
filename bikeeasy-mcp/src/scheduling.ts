@@ -1,5 +1,5 @@
 import { checkReservation } from './bookings.js';
-import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
 import { same, type Actor, type Auth } from './auth.js';
 import { Store, randomToken, hash } from './store.js';
@@ -23,7 +23,6 @@ export const scheduleSchema = z.object({
   attendees: z.array(email).min(1).max(50),
   allow_if_need_be: z.boolean().default(false),
   interview: z.object({ candidate: email, board_members: z.array(email).length(2) }).optional(),
-  close_poll_after_sending: z.boolean().default(false),
 });
 export type Schedule = z.infer<typeof scheduleSchema>;
 export type Poll = {
@@ -154,18 +153,6 @@ export class Scheduling {
       allowTentativeVotes: true,
     });
   }
-  async google(path: string, method = 'GET', body?: unknown) {
-    const token = await this.auth.googleAccessToken(this.actor);
-    const response = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
-      method,
-      redirect: 'error',
-      signal: AbortSignal.timeout(20000),
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!response.ok) throw new Error(`Calendar request failed (${response.status})`);
-    return response.json();
-  }
   async prepareInvite(input: z.infer<typeof inviteSchema>) {
     const poll = await this.poll(input.poll_id);
     if (poll.status !== 'open') throw new Error('Poll is not open');
@@ -184,9 +171,8 @@ export class Scheduling {
       title: input.title,
       organizer: this.actor.email,
       ...slot,
-      google_meet: 'A unique Google Meet will be created.',
+      google_meet: 'Check for a unique Google Meet link before sending in Calendar.',
       tentative_allowed: input.allow_if_need_be,
-      close_poll: input.close_poll_after_sending,
     });
   }
   savePlan(kind: Plan['kind'], input: Plan['input'], summary: unknown, booking?: string) {
@@ -217,84 +203,72 @@ export class Scheduling {
     if (!plan || !same(plan.owner, this.actor)) throw new Error('Approval expired');
     return {
       operation_id: id,
+      kind: plan.kind,
       status: plan.status,
       summary: plan.summary,
       result: plan.result,
       approval_url: this.auth.config.baseUrl + '/review/' + id,
       instruction:
-        'Show this summary and link to the user. Only the organizer can approve in their browser. No email or calendar invitation is sent until approval.',
+        plan.kind === 'event'
+          ? plan.status === 'pending'
+            ? 'Give the organizer this private review link. Check conflicts, guests and a unique Google Meet in Google Calendar. Save and send there, then confirm on the review page. Opening the draft does not send anything.'
+            : 'Check the recorded status. Calendar delivery cannot be verified by the connector.'
+          : 'Show this summary and link to the organizer. Approving poll invitations sends email.',
     };
   }
-  async execute(id: string) {
+  private pending(id: string) {
     const plan = this.store.get<Plan>('plan:' + id);
-    if (!plan || !same(plan.owner, this.actor) || plan.status !== 'pending')
-      throw new Error('This approval has expired or was already processed');
+    if (!plan || !same(plan.owner, this.actor) || plan.status !== 'pending') throw Error('Approval expired');
+    return plan;
+  }
+  async calendarDraft(id: string) {
+    const plan = this.pending(id);
+    if (plan.kind !== 'event') throw Error('Expected event');
+    const input = plan.input as Schedule;
+    const slot = validateAssignment(await this.poll(input.poll_id), input, !!plan.booking);
+    this.pending(id);
+    const approved = plan.summary as { start: string; end: string; timezone: string };
+    if (approved.start !== slot.start || approved.end !== slot.end || approved.timezone !== slot.timezone)
+      throw Error('Times changed');
+    checkReservation(this, slot, plan);
+    const stamp = (value: string) =>
+      new Date(value)
+        .toISOString()
+        .replace(/[-:]/g, '')
+        .replace(/\.\d{3}Z$/, 'Z');
+    const url = new URL('https://calendar.google.com/calendar/r/eventedit');
+    url.search = new URLSearchParams({
+      action: 'TEMPLATE',
+      authuser: this.actor.email,
+      text: input.title,
+      dates: stamp(slot.start) + '/' + stamp(slot.end),
+      ctz: slot.timezone,
+      add: slot.attendees.filter((address) => address !== this.actor.email).join(','),
+    }).toString();
+    return url.href;
+  }
+  async execute(id: string, action: 'invite' | 'confirm-meet') {
+    const plan = this.pending(id);
+    if (plan.kind === 'event') {
+      if (action !== 'confirm-meet') throw Error('Confirmation required');
+      plan.result = { source: 'organizer_confirmation', meet_included: true, delivery_verified: false };
+      plan.status = 'sent';
+      this.store.put('plan:' + id, plan, 86400 * 365);
+      return plan;
+    }
+    if (action !== 'invite') throw Error('Wrong operation');
     plan.status = 'executing';
     this.store.put('plan:' + id, plan, 86400 * 7);
     try {
-      if (plan.kind === 'invite') {
-        const input = plan.input as z.infer<typeof inviteSchema>;
-        const sent: string[] = [];
-        for (const address of input.emails) {
-          await this.rallly(`/api/bikeeasy/polls/${encodeURIComponent(input.poll_id)}/invite`, 'POST', {
-            email: address,
-          });
-          sent.push(address);
-          plan.result = { sent };
-          this.store.put('plan:' + id, plan, 86400 * 7);
-        }
-      } else {
-        const input = plan.input as Schedule;
-        // Re-read responses at send time, not merely when Claude prepared the plan.
-        const slot = validateAssignment(await this.poll(input.poll_id), input, !!plan.booking);
-        const approved = plan.summary as { start: string; end: string };
-        if (approved.start !== slot.start || approved.end !== slot.end) throw Error('Times changed');
-        checkReservation(this, slot, plan);
-        const busy = await this.google('freeBusy', 'POST', {
-          timeMin: slot.start,
-          timeMax: slot.end,
-          items: [
-            { id: this.actor.email },
-            ...slot.attendees.filter((e) => e !== this.actor.email).map((id) => ({ id })),
-          ],
+      const input = plan.input as z.infer<typeof inviteSchema>;
+      const sent: string[] = [];
+      for (const address of input.emails) {
+        await this.rallly(`/api/bikeeasy/polls/${encodeURIComponent(input.poll_id)}/invite`, 'POST', {
+          email: address,
         });
-        const organizer = busy.calendars?.[this.actor.email];
-        if (!organizer || organizer.errors) throw new Error('Cannot verify organizer calendar availability');
-        for (const value of Object.values(busy.calendars ?? {}) as any[]) {
-          if (value.busy?.length) throw new Error('A visible calendar has a conflicting event');
-        }
-        const eventId = 'be' + createHash('sha256').update(id).digest('hex');
-        const calendar = encodeURIComponent(this.actor.email);
-        checkReservation(this, slot, plan);
-        plan.attempted = true;
-        this.store.put('plan:' + id, plan, 86400 * 365);
-        const event = await this.google(
-          `calendars/${calendar}/events?conferenceDataVersion=1&sendUpdates=all`,
-          'POST',
-          {
-            id: eventId,
-            summary: input.title,
-            description: 'Scheduled for Bike Easy from an availability poll.',
-            start: { dateTime: slot.start, timeZone: slot.timezone },
-            end: { dateTime: slot.end, timeZone: slot.timezone },
-            attendees: slot.attendees.map((email) => ({ email })),
-            guestsCanModify: false,
-            guestsCanInviteOthers: false,
-            conferenceData: {
-              createRequest: { requestId: eventId, conferenceSolutionKey: { type: 'hangoutsMeet' } },
-            },
-            extendedProperties: { private: { bikeeasyOperation: id, ralllyPoll: input.poll_id } },
-          },
-        );
-        plan.result = {
-          event_id: event.id,
-          calendar_url: event.htmlLink,
-          meet_url: event.hangoutLink ?? null,
-          conference_status: event.conferenceData?.createRequest?.status?.statusCode ?? 'pending',
-        };
-        this.store.put('plan:' + id, plan, 86400 * 365);
-        if (input.close_poll_after_sending)
-          await this.rallly(`/api/bikeeasy/polls/${encodeURIComponent(input.poll_id)}/close`, 'POST');
+        sent.push(address);
+        plan.result = { sent };
+        this.store.put('plan:' + id, plan, 86400 * 7);
       }
       plan.status = 'sent';
       this.store.put('plan:' + id, plan, 86400 * 365);

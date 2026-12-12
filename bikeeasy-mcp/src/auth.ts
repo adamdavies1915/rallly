@@ -28,17 +28,10 @@ export interface AuthConfig {
 export type Actor = { email: string; sub: string; id: string };
 export const same = (a: Actor | undefined, b: Actor | undefined) =>
   !!a?.id && a.id === b?.id && a.sub === b.sub && a.email === b.email;
-export const calendarKey = (a: Actor) => 'google-refresh:' + hash(JSON.stringify([a.sub, a.id]));
 type Grant = { clientId: string; redirectUri: string; challenge: string; state?: string; family: string };
 type Token = { clientId: string; family: string; expires: number };
 type Flow = { nonce: string; verifier: string; browser: string; grant?: Grant; review?: string };
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
-const googleScopes = [
-  'openid',
-  'email',
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/calendar.freebusy',
-];
 export const cookie = (req: Request, name: string) =>
   (req.headers.cookie ?? '')
     .split(';')
@@ -133,9 +126,8 @@ export class Auth implements OAuthServerProvider {
       client_id: this.config.googleClientId,
       redirect_uri: this.config.baseUrl + '/oauth/google/callback',
       response_type: 'code',
-      scope: googleScopes.join(' '),
-      access_type: 'offline',
-      prompt: 'select_account consent',
+      scope: 'openid email',
+      prompt: 'select_account',
       state,
       nonce,
       code_challenge: hash(verifier),
@@ -166,7 +158,7 @@ export class Auth implements OAuthServerProvider {
       }),
     });
     if (!response.ok) throw new Error('Authorization failed');
-    const tokens = (await response.json()) as { id_token: string; refresh_token?: string; scope?: string };
+    const tokens = (await response.json()) as { id_token: string };
     const { payload } = await jwtVerify(tokens.id_token, googleKeys, {
       audience: this.config.googleClientId,
       issuer: ['https://accounts.google.com', 'accounts.google.com'],
@@ -185,13 +177,6 @@ export class Auth implements OAuthServerProvider {
     const actor = { email, sub, id };
     if (flow.review && !same(actor, this.store.get<{ owner: Actor }>('plan:' + flow.review)?.owner))
       throw Error('Wrong organizer');
-    if (
-      !googleScopes.filter((s) => s.startsWith('https://')).every((s) => tokens.scope?.split(' ').includes(s))
-    )
-      throw new Error('Required Calendar permissions were not granted');
-
-    if (tokens.refresh_token) this.store.put(calendarKey(actor), tokens.refresh_token);
-    if (!this.store.get(calendarKey(actor))) throw new Error('Offline calendar authorization required');
     const browserSession = randomToken();
     this.store.put('browser:' + hash(browserSession), { csrf: randomToken(), actor }, 1800);
     res.cookie('__Host-review', browserSession, { ...cookieOptions, maxAge: 1800000 });
@@ -283,21 +268,5 @@ export class Auth implements OAuthServerProvider {
         this.store.delete(prefix + hash(request.token));
       }
     }
-  }
-  async googleAccessToken(actor: Actor) {
-    const refresh = this.store.get<string>(calendarKey(actor));
-    if (!refresh) throw new Error('Connect the organizer Google account first');
-    const response = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      signal: AbortSignal.timeout(20000),
-      body: new URLSearchParams({
-        client_id: this.config.googleClientId,
-        client_secret: this.config.googleClientSecret,
-        refresh_token: refresh,
-        grant_type: 'refresh_token',
-      }),
-    });
-    if (!response.ok) throw new Error('Reconnect the organizer Google account');
-    return ((await response.json()) as { access_token: string }).access_token;
   }
 }

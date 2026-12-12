@@ -10,7 +10,7 @@ const pages = [
     <p>Open the poll or private booking link your organizer sent you. You can respond without connecting Claude or granting access to your calendar.</p>
     <h2>Organizing a meeting</h2>
     <p><a href="https://rallly.bikeeasy.org/">Sign in to Rallly</a> with your invited Google account and accept your Bike Easy membership. To use Claude, add <code>https://rallly-mcp.bikeeasy.org/mcp</code> as a custom connector and connect the same account.</p>
-    <p>Google sign-in verifies your identity. The Claude connector checks free and busy times and creates Google Calendar events with Meet links after you approve the invitations. Claude can receive poll responses, booking details and event links. Read the <a href="/privacy">privacy policy</a> before connecting.</p>
+    <p>Google sign-in verifies your identity. The connector uses poll responses and booking holds to suggest times. Organizers check guests and add Google Meet before sending invitations in Google Calendar. Claude can receive poll responses, booking details and private review links. Read the <a href="/privacy">privacy policy</a> before connecting.</p>
     <p>Need help? Contact ${contact}.</p>`,
   ],
   [
@@ -20,11 +20,11 @@ const pages = [
     <p>Bike Easy operates Bike Easy Scheduling for meetings and interviews. This policy covers our Rallly site, booking pages and Claude connector.</p>
     <h2>Information we use</h2>
     <p>Google sign-in provides an account identifier, verified email and profile details such as your name and photo. We use these to identify you and check membership. Rallly stores accounts, polls, participant names, contact details and availability responses in our hosted database. Members of the same space can access shared polls and named responses.</p>
-    <p>When you connect Claude, we request Google Calendar event and free/busy permissions. We check the organizer’s and participants’ available calendar information for conflicts, including when a candidate opens a booking link. After organizer approval we send Google the event details and guest addresses to create a Calendar event, request a Meet link and invite guests.</p>
+    <p>The Claude connector uses Google sign-in for identity only. It does not read calendars or send Calendar invitations. Opening a draft shares the event title, times, time zone, organizer and guest addresses with Google through a Calendar URL that may remain in your browser history. Keep it private. You control Meet and invitation delivery in Google Calendar. The connector records your manual confirmation.</p>
     <h2>Who receives information</h2>
-    <p>Claude receives the results of tools you use. These may include participant details, votes, available times, private booking links, event identifiers and Calendar or Meet links. Google and Anthropic process data under their respective policies. Guests receive invitation details and may see other guests. Anyone holding a private booking link may view offered times and reserve a slot. Our hosting and email providers process data needed to run the service and deliver messages.</p>
+    <p>Claude receives the results of tools you use. These may include participant details, votes, available times, private booking links, review links and confirmation status. Google and Anthropic process data under their respective policies. Guests receive invitation details and may see other guests. Anyone holding a private booking link may view offered times and reserve a slot. Our hosting and email providers process data needed to run the service and deliver messages.</p>
     <h2>Storage and control</h2>
-    <p>The connector encrypts stored authorization credentials and scheduling records. It retains Google refresh credentials for up to a year after storage. Unreserved links expire within 30 days. Reservations and approval records can remain for up to a year after an update. Rallly records are stored separately and can remain until deleted.</p>
+    <p>The connector encrypts stored authorization credentials and scheduling records. Unreserved links expire within 30 days. Reservations and approval records can remain for up to a year after an update. Rallly records are stored separately and can remain until deleted.</p>
     <p>You can <a href="https://myaccount.google.com/connections">revoke Google access</a> and disconnect Claude. This does not erase earlier polls, chats, calendar entries or invitations. Contact ${contact} for access, correction or deletion requests, including deletion of stored credentials. Copies may remain in backups until they expire.</p>`,
   ],
   [
@@ -57,5 +57,7 @@ header {border-bottom: 1px solid #dbe4ea; font-weight: 650}
 footer {border-top: 1px solid #dbe4ea; margin-top: 3rem}
 a {color: #005d68; text-underline-offset: .18em}
 h1,h2 {line-height: 1.2; letter-spacing: -.025em}
+button {background:#005d68;color:white;padding:.8rem 1.25rem;border:none;border-radius:.5rem;font:inherit;cursor:pointer}
+li {margin-bottom:.6rem}
 h2 {margin-top: 2rem; font-size: 1.3rem}
 `;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, randomToken, hash } from './store.js';
-import { Auth, calendarKey } from './auth.js';
+import { Auth } from './auth.js';
 import { Scheduling, results, scheduleSchema, validateAssignment } from './scheduling.js';
 import { application } from './server.js';
 const store = new Store(':memory:', randomToken());
@@ -65,21 +65,18 @@ test('one weekly poll, named votes, one-hour panel and internal meeting', () => 
     2,
   );
 });
-test('no send on prepare, mock Meet request once, no replay', async () => {
-  const calls: string[] = [];
-  s.google = async (path, method, body: any) => {
-    calls.push(path);
-    if (path === 'freeBusy') return { calendars: { [actor.email]: { busy: [] } } };
-    assert.match(path, /sendUpdates=all/);
-    assert.equal(body.conferenceData.createRequest.conferenceSolutionKey.type, 'hangoutsMeet');
-    assert.equal(body.attendees.length, 3);
-    return { id: 'fake' };
-  };
-  const plan = await s.prepareEvent(input);
-  assert.equal(calls.length, 0);
-  await s.execute(plan.operation_id);
-  await assert.rejects(s.execute(plan.operation_id));
-  assert.equal(calls.length, 2);
+test('draft keeps dates and guests, only a manual confirmation marks sent', async () => {
+  const op = await s.prepareEvent({ ...input, title: 'Panel & guests' });
+  const draft = new URL(await s.calendarDraft(op.operation_id));
+  assert.equal(draft.origin, 'https://calendar.google.com');
+  assert.equal(draft.searchParams.get('dates'), '20990202T160000Z/20990202T170000Z');
+  assert.equal(draft.searchParams.get('ctz'), 'America/Chicago');
+  assert.equal(draft.searchParams.get('text'), 'Panel & guests');
+  assert.equal(draft.searchParams.get('add'), attendees.join(','));
+  assert.equal(s.planResult(op.operation_id).status, 'pending');
+  await assert.rejects(s.execute(op.operation_id, 'invite'));
+  await s.execute(op.operation_id, 'confirm-meet');
+  await assert.rejects(s.execute(op.operation_id, 'confirm-meet'));
 });
 test('OAuth PKCE exchange, protected Streamable HTTP, CSRF and revocation', async (t) => {
   const app = application(auth, () => s).listen(0, '127.0.0.1');
@@ -90,6 +87,27 @@ test('OAuth PKCE exchange, protected Streamable HTTP, CSRF and revocation', asyn
   const addr = app.address();
   assert.ok(addr && typeof addr === 'object');
   const url = 'http://127.0.0.1:' + addr.port;
+  const op = await s.prepareEvent({ ...input, title: '<test>' });
+  const session = randomToken();
+  store.put('browser:' + hash(session), { actor, csrf: 'x' });
+  const headers = { cookie: '__Host-review=' + session, origin: auth.config.baseUrl };
+  const review = url + '/review/' + op.operation_id;
+  const page = await (await fetch(review, { headers })).text();
+  assert.match(page, /Add Google Meet/);
+  assert.match(page, /&lt;test&gt;/);
+  const open = await fetch(review + '?calendar=open', { headers, redirect: 'manual' });
+  assert.equal(open.status, 302);
+  assert.equal(new URL(open.headers.get('location')!).hostname, 'calendar.google.com');
+  const confirm = (confirmed: string) =>
+    fetch(review, {
+      method: 'POST',
+      headers,
+      redirect: 'manual',
+      body: new URLSearchParams({ confirmed, csrf: 'x' }),
+    });
+  assert.equal((await confirm('')).status, 400);
+  assert.equal((await confirm('meet')).status, 303);
+  assert.equal(s.planResult(op.operation_id).status, 'sent');
   for (const path of ['/', '/privacy', '/terms']) {
     const response = await fetch(url + path);
     assert.equal(response.status, 200);
@@ -207,24 +225,18 @@ test('separate organizers cannot inspect or execute identical plans', async () =
     second = await guest.prepareEvent(input);
   assert.notEqual(first.operation_id, second.operation_id);
   assert.throws(() => guest.planResult(first.operation_id));
-  await assert.rejects(guest.execute(first.operation_id));
+  await assert.rejects(guest.execute(first.operation_id, 'confirm-meet'));
   assert.match(JSON.stringify(second.summary), /board@example.net/);
 });
-test('Google refresh credentials and new polls belong to the calling member', async (t) => {
+test('New polls belong to the calling member', async (t) => {
   const board = { email: 'other@example.net', id: '3', sub: 'google3' };
   const other = new Scheduling(store, auth, s.ralllyUrl, s.key, board);
-  store.put(calendarKey(actor), 'first');
-  store.put(calendarKey(board), 'second');
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    if (url.includes('oauth2.googleapis.com')) {
-      return Response.json({ access_token: (init.body as URLSearchParams).get('refresh_token') });
-    }
+    assert.ok(url.startsWith('https://poll.example.org/'));
     assert.equal(new Headers(init.headers).get('X-Rallly-Member'), board.id);
     assert.equal(JSON.parse(String(init.body)).organizer.email, board.email);
     return Response.json({ ok: true });
   });
-  assert.equal(await auth.googleAccessToken(board), 'second');
-  assert.equal(await auth.googleAccessToken(actor), 'first');
   await other.createPoll({
     title: 'Week',
     description: 'Panel',

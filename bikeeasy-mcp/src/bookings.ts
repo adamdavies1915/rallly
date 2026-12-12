@@ -110,14 +110,6 @@ async function availability(s: Scheduling, i: Invite, poll: Poll) {
     .filter((o) => o.duration === 60 && Date.parse(o.startTime) > Date.now())
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
   if (!options.length) return [];
-  const ids = [...new Set([s.actor.email, ...i.board_members])];
-  const { calendars } = await s.google('freeBusy', 'POST', {
-    timeMin: options[0].startTime,
-    timeMax: new Date(Date.parse(options.at(-1)!.startTime) + 3600000).toISOString(),
-    items: ids.map((id) => ({ id })),
-  });
-  const host = calendars?.[s.actor.email];
-  if (!Array.isArray(host?.busy) || host.errors) throw Error('Cannot verify organizer calendar availability');
   const holds = active(s);
   const load = (email: string) =>
     holds.filter((v) => v.poll_id === i.poll_id && v.choice?.panel.includes(email)).length;
@@ -126,19 +118,11 @@ async function availability(s: Scheduling, i: Invite, poll: Poll) {
     .sort((a, b) => a.count - b.count || a.tie.localeCompare(b.tie));
   return options.flatMap((o) => {
     const slot = { start: o.startTime, end: new Date(Date.parse(o.startTime) + 3600000).toISOString() };
-    if (
-      host.busy.some((b: Busy) => overlaps(b, slot)) ||
-      holds.some((h) => h.choice && overlaps(h.choice, slot))
-    )
-      return [];
+    if (holds.some((h) => h.choice && overlaps(h.choice, slot))) return [];
     const panel = ranked
       .filter(({ email }) => {
         const replies = poll.participants.filter((p) => p.email?.toLowerCase() === email);
-        return (
-          replies.length === 1 &&
-          replies[0].votes.some((v) => v.optionId === o.id && v.type === 'yes') &&
-          !calendars[email]?.busy?.some((b: Busy) => overlaps(b, slot))
-        );
+        return replies.length === 1 && replies[0].votes.some((v) => v.optionId === o.id && v.type === 'yes');
       })
       .slice(0, 2)
       .map((v) => v.email);
@@ -182,7 +166,6 @@ export async function visit(s: Scheduling, token: string, selection?: string) {
       attendees: [i.candidate, ...o.panel],
       interview: { candidate: i.candidate, board_members: o.panel },
       allow_if_need_be: false,
-      close_poll_after_sending: false,
     };
     const slot = validateAssignment(poll, input, true);
     if (active(s).some((h) => h.choice && overlaps(h.choice, slot))) return { status: 'unavailable' };
@@ -195,7 +178,7 @@ export async function visit(s: Scheduling, token: string, selection?: string) {
         ...slot,
         candidate: i.candidate,
         board_members: o.panel,
-        google_meet: true,
+        google_meet: 'Check for a unique Google Meet link before sending in Calendar.',
       },
       id,
     );
