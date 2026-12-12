@@ -1,3 +1,4 @@
+import { meetConfig } from "@/lib/oauth/meet-client";
 import type { ConferencingProvider } from "./schema";
 import { integrationIdToConferencingProvider } from "./utils";
 
@@ -20,12 +21,10 @@ export const isConferencingEnabled = enabledConferencingProviders.length > 0;
 export const CONFERENCING_SETUP_DOCS_URL =
   "https://support.rallly.co/self-hosting/conferencing";
 
-// Providers whose OAuth app is configured. Google Meet reuses the Google
-// OAuth app the calendars integration already needs, and Microsoft Teams the
-// Microsoft app sign in uses. Webex has an integration of its own.
+// A partial Workspace configuration must not fall back to external sign-in.
 export function getConfiguredConferencingProviders(): ConferencingProvider[] {
   const providers: ConferencingProvider[] = [];
-  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+  if (meetConfig()) {
     providers.push("meet");
   }
   if (process.env.ZOOM_CLIENT_ID && process.env.ZOOM_CLIENT_SECRET) {

@@ -7,6 +7,7 @@ import { loadCredential } from "@/features/credentials/data";
 import { updateOAuthCredentialTokens } from "@/features/credentials/mutations";
 import type { OAuthCredentials } from "@/features/credentials/schema";
 import { OAuth2RequestError } from "@/lib/oauth/errors";
+import { meetConfig } from "@/lib/oauth/meet-client";
 import { MicrosoftOAuthClient } from "@/lib/oauth/providers/microsoft";
 import { WebexOAuthClient } from "@/lib/oauth/providers/webex";
 import { ZoomOAuthClient } from "@/lib/oauth/providers/zoom";
@@ -98,7 +99,10 @@ export async function createConferencingMeeting({
         return { ok: true, conferencing };
       }
       case "meet": {
-        const conferencing = await createMeetSpace(credential.secret);
+        const config = meetConfig();
+        if (!config || config.provider !== credential.provider)
+          return { ok: false, reason: "not_connected" };
+        const conferencing = await createMeetSpace(credential.secret, config);
         return { ok: true, conferencing };
       }
       case "teams": {
@@ -142,7 +146,12 @@ export async function createConferencingMeeting({
     }
     // `err` is the key pino's default serializer expands; `error` logs as {}.
     logger.error(
-      { err: error, userId, provider, connectionId: connection.id },
+      {
+        err: provider === "meet" ? undefined : error,
+        userId,
+        provider,
+        connectionId: connection.id,
+      },
       "Failed to create conferencing meeting",
     );
     return { ok: false, reason: "provider_error" };
@@ -523,10 +532,11 @@ async function deleteTeamsCheckMeeting({
 
 async function createMeetSpace(
   credentials: OAuthCredentials,
+  { clientId, clientSecret }: { clientId: string; clientSecret: string },
 ): Promise<Conferencing> {
   const auth = new googleAuth.OAuth2({
-    clientId: env.GOOGLE_CLIENT_ID,
-    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    clientId,
+    clientSecret,
   });
   auth.setCredentials({
     access_token: credentials.accessToken,

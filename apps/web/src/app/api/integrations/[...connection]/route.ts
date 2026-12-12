@@ -12,8 +12,15 @@ import { createConferencingConnection } from "@/features/conferencing/mutations"
 import { checkTeamsCanHostMeetings } from "@/features/conferencing/service";
 import { getMicrosoftTeamsAuthority } from "@/features/conferencing/utils";
 import { saveOAuthCredentials } from "@/features/credentials/mutations";
+import { getUser } from "@/features/user/data";
 import { getSession } from "@/lib/auth";
 import { OAuthConnectionRefusedError } from "@/lib/oauth/errors";
+import {
+  canHostMeet,
+  checkMeetGrant,
+  meetConfig,
+  meetScope,
+} from "@/lib/oauth/meet-client";
 import { GoogleOAuthClient } from "@/lib/oauth/providers/google";
 import { MicrosoftOAuthClient } from "@/lib/oauth/providers/microsoft";
 import { WebexOAuthClient } from "@/lib/oauth/providers/webex";
@@ -116,26 +123,31 @@ const { handler } = OAuthIntegration<Integration>({
         });
       }
       case "google-meet": {
-        if (
-          !enabledConferencingProviders.includes("meet") ||
-          !env.GOOGLE_CLIENT_ID ||
-          !env.GOOGLE_CLIENT_SECRET
-        ) {
-          return null;
-        }
+        if (!enabledConferencingProviders.includes("meet")) return null;
+        const config = meetConfig();
+        if (!config) return null;
+        const user = config.workspaceDomain
+          ? await getUser(await requireSessionUserId())
+          : null;
+        if (user?.banned || user?.isGuest) return null;
+        if (!canHostMeet(user)) return null;
+        const connect = conferencingOnConnect({
+          integrationId,
+          displayName: "Google Meet",
+        });
         return new GoogleOAuthClient({
-          clientId: env.GOOGLE_CLIENT_ID,
-          clientSecret: env.GOOGLE_CLIENT_SECRET,
+          ...config,
           callbackUrl,
           scopes: [
-            "https://www.googleapis.com/auth/meetings.space.created",
+            meetScope,
             "https://www.googleapis.com/auth/userinfo.email",
             "https://www.googleapis.com/auth/userinfo.profile",
           ],
-          onConnect: conferencingOnConnect({
-            integrationId,
-            displayName: "Google Meet",
-          }),
+          onConnect: async (params) => {
+            if (user)
+              checkMeetGrant(user.email, params.userInfo.email, params.tokens);
+            await connect({ ...params, provider: config.provider });
+          },
         });
       }
       case "zoom": {

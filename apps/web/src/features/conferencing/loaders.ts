@@ -1,7 +1,8 @@
 import "server-only";
 
 import { cache } from "react";
-import { loadUser } from "@/features/user/loaders";
+import { loadOptionalUser, loadUser } from "@/features/user/loaders";
+import { canHostMeet } from "@/lib/oauth/meet-client";
 import { getAvailableConferencingProviders } from "./constants";
 import {
   getConferencingConnections,
@@ -10,7 +11,10 @@ import {
 
 export const loadAvailableConferencingProviders = cache(async () => {
   await loadUser();
-  return getAvailableConferencingProviders();
+  const user = await loadOptionalUser();
+  return getAvailableConferencingProviders().filter(
+    (p) => p !== "meet" || canHostMeet(user),
+  );
 });
 
 export const loadConferencingConnections = cache(async () => {
@@ -23,7 +27,12 @@ export const loadConferencingConnections = cache(async () => {
 // link needs no provider, so the options always exist.
 export const loadConferencingOptions = cache(
   async ({ userId }: { userId: string | null }) => {
-    const available = getAvailableConferencingProviders();
+    const providers = getAvailableConferencingProviders();
+    const user =
+      providers.includes("meet") && userId ? await loadOptionalUser() : null;
+    const available = providers.filter(
+      (p) => p !== "meet" || canHostMeet(user?.id === userId ? user : null),
+    );
     // A provider the user linked before the instance stopped offering it is
     // not offered either.
     const connected = userId

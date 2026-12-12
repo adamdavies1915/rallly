@@ -14,6 +14,7 @@ const AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 
 interface GoogleOAuthClientConfig {
+  workspaceDomain?: string;
   clientId: string;
   clientSecret: string;
   callbackUrl?: string;
@@ -28,6 +29,7 @@ interface GoogleOAuthClientConfig {
 
 export class GoogleOAuthClient implements OAuthClient {
   provider = "google";
+  private workspaceDomain?: string;
   private client: OAuth2ClientConfig;
   private clientId: string;
   private clientSecret: string;
@@ -42,9 +44,11 @@ export class GoogleOAuthClient implements OAuthClient {
     clientId,
     clientSecret,
     scopes,
+    workspaceDomain,
     callbackUrl = "",
     onConnect,
   }: GoogleOAuthClientConfig) {
+    this.workspaceDomain = workspaceDomain;
     this.client = { clientId, clientSecret, redirectUri: callbackUrl };
     this.clientId = clientId;
     this.clientSecret = clientSecret;
@@ -63,6 +67,10 @@ export class GoogleOAuthClient implements OAuthClient {
 
     authUrl.searchParams.set("access_type", "offline");
     authUrl.searchParams.set("prompt", "consent");
+    if (this.workspaceDomain) {
+      authUrl.searchParams.set("hd", this.workspaceDomain);
+      return authUrl;
+    }
     // Calendar and Meet share one credential row per Google account, so a
     // later consent must return a token carrying every scope granted so far
     // rather than replacing them with only the newly requested ones.
@@ -80,7 +88,10 @@ export class GoogleOAuthClient implements OAuthClient {
         codeVerifier,
       });
 
-      return { ...tokens, scopes: tokens.scopes ?? this.scopes };
+      return {
+        ...tokens,
+        scopes: tokens.scopes ?? (this.workspaceDomain ? [] : this.scopes),
+      };
     } catch (error) {
       handleOAuthError(error);
     }
@@ -100,6 +111,13 @@ export class GoogleOAuthClient implements OAuthClient {
       const oauth2 = googleOAuth2({ version: "v2", auth: oauth2Client });
       const { data: userInfo } = await oauth2.userinfo.get();
 
+      if (
+        this.workspaceDomain &&
+        (userInfo.hd?.toLowerCase() !== this.workspaceDomain ||
+          !userInfo.verified_email)
+      ) {
+        throw new Error("Workspace account required");
+      }
       if (!userInfo.id || !userInfo.email) {
         throw new Error("Missing required user information from Google");
       }
@@ -110,6 +128,8 @@ export class GoogleOAuthClient implements OAuthClient {
         name: userInfo.name || undefined,
       };
     } catch (error) {
+      if (this.workspaceDomain)
+        throw new Error("Unable to verify Workspace account");
       handleOAuthError(error);
     }
   }

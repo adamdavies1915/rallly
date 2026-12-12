@@ -24,3 +24,9 @@ The Bike Easy space uses **Interviews → New interview week** to collect board 
 The Interviews page reuses reservations in the scheduling service. Upcoming confirmed bookings appear privately in the organizer's Events view. They do not create a second public RSVP event. Finalizing a poll still schedules exactly one event, so leave interview weeks open until all reservations are handled. Calendar changes outside Rallly are not synchronized.
 
 Set BIKEEASY_INTERVIEW_SPACE_ID on Rallly and the same independently generated INTERVIEW_DASHBOARD_SECRET (at least 40 random characters) as a runtime-only secret on both apps. Roll out the scheduling service before the dashboard. All dashboard operations derive the user from the Rallly session and the service rechecks the Google identity and membership. Calendar sending remains behind the separate opt-in described in the connector README.
+
+## Google Meet for ordinary polls
+
+Set `CONFERENCING_PROVIDERS=google-meet` on the web app. This fork supports a separate Internal Google Workspace client through runtime secrets `GOOGLE_MEET_CLIENT_ID` and `GOOGLE_MEET_CLIENT_SECRET` together with `GOOGLE_MEET_DOMAIN=bikeeasy.org`. Configure all three together. Leaving all three unset restores upstream shared Google credentials. Keep external Google login separate. When rotating a shared Internal client secret, update both the web and interview services in Coolify.
+
+Enable the Google Meet REST API and register `https://rallly.bikeeasy.org/api/integrations/callback/google-meet` on the Internal client alongside the interview callback. Allow `meetings.space.created`, `userinfo.email` and `userinfo.profile`. Connect the same verified Workspace account in Settings → Conferencing and select Meet on the poll. Rallly creates the link at scheduling time. Other organizers can paste a link. This does not enable SMTP or change the interview booking flow.
