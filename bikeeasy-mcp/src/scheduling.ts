@@ -1,3 +1,4 @@
+import { checkReservation } from './bookings.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Auth } from './auth.js';
@@ -14,9 +15,9 @@ export type Schedule = z.infer<typeof scheduleSchema>;
 export type Poll = { id: string; title: string; description: string | null; status: string; kind: string; timeZone: string | null;
   options: { id: string; startTime: string; duration: number }[];
   participants: { id: string; name: string; email: string | null; votes: { optionId: string; type: string }[] }[] };
-export type Plan = { id: string; kind: 'invite' | 'event'; input: z.infer<typeof inviteSchema> | Schedule; summary: unknown; status: 'pending' | 'executing' | 'sent' | 'failed'; result?: unknown; created: string };
+export type Plan = { booking?:string; attempted?:boolean; id: string; kind: 'invite' | 'event'; input: z.infer<typeof inviteSchema> | Schedule; summary: unknown; status: 'pending' | 'executing' | 'sent' | 'failed'; result?: unknown; created: string };
 
-export function validateAssignment(poll: Poll, input: Schedule) {
+export function validateAssignment(poll: Poll, input: Schedule, candidateChose=false) {
   if (poll.status !== 'open') throw new Error('Poll is not open');
   const slot = poll.options.find(s => s.id === input.option_id);
   if (poll.kind !== 'time' || !slot || !poll.timeZone) throw new Error('A timed option with an explicit timezone is required');
@@ -28,6 +29,7 @@ export function validateAssignment(poll: Poll, input: Schedule) {
     if (slot.duration !== 60 || new Set(expected).size !== 3 || attendees.length !== 3 || expected.some(e => !attendees.includes(e))) throw new Error('An interview requires one candidate and exactly two distinct board members in a one-hour slot');
   }
   for (const address of attendees) {
+    if (candidateChose && input.interview?.candidate===address) continue;
     const matches = poll.participants.filter(p => p.email?.toLowerCase() === address);
     if (matches.length !== 1) throw new Error('Every attendee must have exactly one identifiable poll response');
     const vote = matches[0].votes.find(v => v.optionId === slot.id)?.type;
@@ -73,13 +75,13 @@ export class Scheduling {
     const poll = await this.poll(input.poll_id), slot = validateAssignment(poll, input);
     return this.savePlan('event', input, { title: input.title, organizer: this.auth.config.organizer, ...slot, google_meet: 'A unique Google Meet will be created.', tentative_allowed: input.allow_if_need_be, close_poll: input.close_poll_after_sending });
   }
-  savePlan(kind: Plan['kind'], input: Plan['input'], summary: unknown) {
+  savePlan(kind: Plan['kind'], input: Plan['input'], summary: unknown, booking?:string) {
     // Identical pending plans share one approval; completed plans are not resent.
-    const digest = hash(JSON.stringify({ kind, input }));
+    const digest = hash(JSON.stringify({ kind, input, booking }));
     const previous = this.store.get<string>('plan-digest:' + digest);
     if (previous && this.store.get('plan:' + previous)) return this.planResult(previous);
     const id = randomToken();
-    this.store.put('plan:' + id, { id, kind, input, summary, status: 'pending', created: new Date().toISOString() } satisfies Plan, 86400 * 7);
+    this.store.put('plan:' + id, { id, kind, input, summary, booking, status: 'pending', created: new Date().toISOString() } satisfies Plan, booking ? 86400*365 : 86400*7);
     this.store.put('plan-digest:' + digest, id, 86400 * 7);
     return this.planResult(id);
   }
@@ -105,7 +107,10 @@ export class Scheduling {
       } else {
         const input = plan.input as Schedule;
         // Re-read responses at send time, not merely when Claude prepared the plan.
-        const slot = validateAssignment(await this.poll(input.poll_id), input);
+        const slot = validateAssignment(await this.poll(input.poll_id), input, !!plan.booking);
+        const approved=plan.summary as {start:string;end:string};
+        if(approved.start!==slot.start || approved.end!==slot.end) throw Error('Times changed');
+        checkReservation(this,slot,plan);
         const busy = await this.google('freeBusy', 'POST', { timeMin: slot.start, timeMax: slot.end, items: [{ id: this.auth.config.organizer }, ...slot.attendees.filter(e => e !== this.auth.config.organizer).map(id => ({ id }))] });
         const organizer = busy.calendars?.[this.auth.config.organizer];
         if (!organizer || organizer.errors) throw new Error('Cannot verify organizer calendar availability');
@@ -114,6 +119,9 @@ export class Scheduling {
         }
         const eventId = 'be' + createHash('sha256').update(id).digest('hex');
         const calendar = encodeURIComponent(this.auth.config.organizer);
+        checkReservation(this,slot,plan);
+        plan.attempted=true;
+        this.store.put('plan:'+id,plan,86400*365);
         const event = await this.google(`calendars/${calendar}/events?conferenceDataVersion=1&sendUpdates=all`, 'POST', {
           id: eventId, summary: input.title, description: 'Scheduled for Bike Easy from an availability poll.',
           start: { dateTime: slot.start, timeZone: slot.timezone }, end: { dateTime: slot.end, timeZone: slot.timezone },

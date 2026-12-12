@@ -52,7 +52,7 @@ test('OAuth PKCE exchange, protected Streamable HTTP, CSRF and revocation',async
   const token=(await response.json()).access_token;
   const rpc=(method:string,params={})=>fetch(url+'/mcp',{method:'POST',headers:{authorization:'Bearer '+token,accept:'application/json, text/event-stream','content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
   const list=await (await rpc('tools/list')).json();
-  assert.equal(list.result.tools.length,7);
+  assert.equal(list.result.tools.length,10);
   const result=await (await rpc('tools/call',{name:'get_poll_results',arguments:{poll_id:'p'}})).text();
   assert.ok(result.includes('ifNeedBe')&&!result.includes(s.key));
   await auth.revokeToken(client,{token});

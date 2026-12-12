@@ -1,3 +1,5 @@
+import { issue, listBookings, revoke, linkSchema, visit } from './bookings.js';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -31,6 +33,9 @@ function tools(s: Scheduling) {
   tool('close_poll','Stop accepting votes. This does not send invitations.',poll,i=>s.rallly('/api/bikeeasy/polls/'+encodeURIComponent(i.poll_id)+'/close','POST'));
   tool('pick_final_slot','Prepare Calendar and Meet invitations for browser approval. For interviews supply interview with candidate and two board members and list all three attendees. Omit interview for internal meetings. Leave weekly polls open until all interviews are arranged.',scheduleSchema,i=>s.prepareEvent(i));
   tool('operation_status','Check an approval or delivery outcome.',z.object({operation_id:z.string()}),async i=>s.planResult(i.operation_id),true);
+  tool('create_booking_link','Create a private, single-candidate interview booking link for a weekly poll. Supply the full approved board email roster. A candidate chooses directly without voting. No email sent. Repeating returns the existing booking.',linkSchema,i=>issue(s,i));
+  tool('list_bookings','List private links and reservations for this poll. Give the organizer the approval URL for each pending reservation. Do not share this list with candidates.',poll,async i=>listBookings(s,i.poll_id),true);
+  tool('revoke_booking','Revoke a private link and release an unsent reservation. Confirm with organizer before use. Cannot cancel sent invitations.',z.object({booking_id:z.string().regex(/^[\w-]{43}$/)}),async i=>revoke(s,i.booking_id));
   return server;
 }
 import { results } from './scheduling.js';
@@ -42,9 +47,25 @@ export function application(s: Scheduling) {
   app.disable('x-powered-by');
   app.set('trust proxy',1);
   app.use((req,res,next)=>{
-    res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"});
+    res.set({'Cache-Control':'no-store','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; form-action 'self'"});
     if(req.headers.origin && req.headers.origin!==issuerUrl.origin && req.headers.origin!=='https://claude.ai') {res.sendStatus(403);return;}
     next();
+  });
+  // A fragment keeps the invitation out of request URLs and proxy access logs.
+  const page=readFileSync(new URL('../public/book.html',import.meta.url),'utf8');
+  app.get('/book',(_,res)=>{
+    res.set({'X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+    res.send(page);
+  });
+  app.get('/book.js',(_,res)=>res.type('js').send(readFileSync(new URL('../public/book.js',import.meta.url),'utf8')));
+  const opaque=z.string().regex(/^[\w-]{43}$/);
+  app.post('/book',express.json({limit:'1kb'}),async(req,res)=>{
+    if(req.headers.origin!==issuerUrl.origin){res.sendStatus(403);return;}
+    const data=z.object({token:opaque,selection:opaque.optional()}).strict().safeParse(req.body);
+    if(!data.success){res.sendStatus(400);return;}
+    const result=await visit(s,data.data.token,data.data.selection);
+    if(!result){res.sendStatus(404);return;}
+    res.json(result);
   });
   app.get('/health',(_,res)=>res.send('ok'));
   app.use(mcpAuthRouter({provider:auth,issuerUrl,resourceServerUrl:auth.resource,scopesSupported:['scheduling']}));
