@@ -90,6 +90,17 @@ test('OAuth PKCE exchange, protected Streamable HTTP, CSRF and revocation', asyn
   const addr = app.address();
   assert.ok(addr && typeof addr === 'object');
   const url = 'http://127.0.0.1:' + addr.port;
+  for (const path of ['/', '/privacy', '/terms']) {
+    const response = await fetch(url + path);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(
+      html.includes('Bike Easy Scheduling') &&
+        html.includes('href="/privacy"') &&
+        html.includes('href="/terms"'),
+    );
+    assert.ok(!html.includes(s.key));
+  }
   assert.equal((await fetch(url + '/mcp')).status, 401);
   const plan = await s.prepareInvite({ poll_id: 'p', emails: attendees });
   assert.equal((await fetch(url + '/review/' + plan.operation_id, { method: 'POST' })).status, 403);

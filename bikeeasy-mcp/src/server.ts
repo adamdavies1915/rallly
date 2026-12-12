@@ -1,3 +1,4 @@
+import { infoCss, infoPages } from './info.js';
 import { issue, listBookings, revoke, linkSchema, visit } from './bookings.js';
 import { readFileSync } from 'node:fs';
 import express from 'express';
@@ -132,6 +133,17 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
     }
     next();
   });
+  app.get('/info.css', (_, res) => res.type('css').send(infoCss));
+  for (const { path, html } of infoPages) {
+    app.get(path, (_, res) =>
+      res
+        .set(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        )
+        .send(html),
+    );
+  }
   // A fragment keeps the invitation out of request URLs and proxy access logs.
   const page = readFileSync(new URL('../dist/public/book.html', import.meta.url), 'utf8');
   app.get('/book', (_, res) => {
