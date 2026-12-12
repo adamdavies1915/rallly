@@ -30,7 +30,14 @@ export const same = (a: Actor | undefined, b: Actor | undefined) =>
   !!a?.id && a.id === b?.id && a.sub === b.sub && a.email === b.email;
 type Grant = { clientId: string; redirectUri: string; challenge: string; state?: string; family: string };
 type Token = { clientId: string; family: string; expires: number };
-type Flow = { nonce: string; verifier: string; browser: string; grant?: Grant; review?: string };
+type Flow = {
+  nonce: string;
+  verifier: string;
+  browser: string;
+  grant?: Grant;
+  review?: string;
+  organize?: string;
+};
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 export const cookie = (req: Request, name: string) =>
   (req.headers.cookie ?? '')
@@ -110,7 +117,7 @@ export class Auth implements OAuthServerProvider {
       },
     });
   }
-  googleLogin(res: Response, target: { grant?: Grant; review?: string }) {
+  googleLogin(res: Response, target: { grant?: Grant; review?: string; organize?: string }) {
     if (!this.config.googleClientId || !this.config.googleClientSecret) {
       res.status(503).send('Google authorization is not configured yet.');
       return;
@@ -180,6 +187,10 @@ export class Auth implements OAuthServerProvider {
     const browserSession = randomToken();
     this.store.put('browser:' + hash(browserSession), { csrf: randomToken(), actor }, 1800);
     res.cookie('__Host-review', browserSession, { ...cookieOptions, maxAge: 1800000 });
+    if (flow.organize !== undefined) {
+      res.redirect('/organize' + (flow.organize ? '?poll=' + encodeURIComponent(flow.organize) : ''));
+      return;
+    }
     if (flow.review) {
       res.redirect('/review/' + encodeURIComponent(flow.review));
       return;

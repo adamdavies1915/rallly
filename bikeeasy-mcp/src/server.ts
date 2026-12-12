@@ -1,3 +1,4 @@
+import { organizer } from './organize.js';
 import { infoCss, infoPages } from './info.js';
 import { issue, listBookings, revoke, linkSchema, visit } from './bookings.js';
 import { readFileSync } from 'node:fs';
@@ -133,6 +134,7 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
     }
     next();
   });
+  app.use('/organize', organizer(auth, scoped));
   app.get('/info.css', (_, res) => res.type('css').send(infoCss));
   for (const { path, html } of infoPages) {
     app.get(path, (_, res) =>
@@ -273,7 +275,7 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
           timeZone: details.timezone,
         });
         res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bike Easy Scheduling</title><link rel="stylesheet" href="/info.css"></head>
-        <body><header>Bike Easy Scheduling</header><main><h1>${escapeHtml(details.title)}</h1>
+        <body><header><a href="/organize">Bike Easy Scheduling</a></header><main><h1>${escapeHtml(details.title)}</h1>
         <p>${fmt.formatRange(new Date(details.start), new Date(details.end))} (${escapeHtml(details.timezone)})</p>
         <p>Organizer · ${escapeHtml(owner.email)}<br>Attendees · ${escapeHtml(details.attendees.join(', '))}</p>
         ${

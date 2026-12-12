@@ -9,7 +9,7 @@ const pages = [
     <h2>Taking part</h2>
     <p>Open the poll or private booking link your organizer sent you. You can respond without connecting Claude or granting access to your calendar.</p>
     <h2>Organizing a meeting</h2>
-    <p><a href="https://rallly.bikeeasy.org/">Sign in to Rallly</a> with your invited Google account and accept your Bike Easy membership. To use Claude, add <code>https://rallly-mcp.bikeeasy.org/mcp</code> as a custom connector and connect the same account.</p>
+    <p><a href="https://rallly.bikeeasy.org/">Sign in to Rallly</a> with your invited Google account and accept your Bike Easy membership. <a href="/organize">Open the organizer page</a> to manage interviews or prepare meetings in your browser. Claude is optional. To use Claude, add <code>https://rallly-mcp.bikeeasy.org/mcp</code> as a custom connector and connect the same account.</p>
     <p>Google sign-in verifies your identity. The connector uses poll responses and booking holds to suggest times. Organizers check guests and add Google Meet before sending invitations in Google Calendar. Claude can receive poll responses, booking details and private review links. Read the <a href="/privacy">privacy policy</a> before connecting.</p>
     <p>Need help? Contact ${contact}.</p>`,
   ],
@@ -58,6 +58,13 @@ footer {border-top: 1px solid #dbe4ea; margin-top: 3rem}
 a {color: #005d68; text-underline-offset: .18em}
 h1,h2 {line-height: 1.2; letter-spacing: -.025em}
 button {background:#005d68;color:white;padding:.8rem 1.25rem;border:none;border-radius:.5rem;font:inherit;cursor:pointer}
+.organize article, .organize details {padding:1rem 0;border-top:1px solid #dbe4ea}
+.organize label {display:block;margin:.65rem 0}
+.organize input:not([type=checkbox]) {display:block;box-sizing:border-box;width:100%;padding:.7rem;border:1px solid #8ea3ad;border-radius:.4rem;font:inherit}
+.organize input[readonly]{user-select:all;background:#f4f8f9}
+.organize fieldset {border:1px solid #dbe4ea;border-radius:.5rem}
+.organize summary {cursor:pointer;color:#005d68}
+.organize form {margin:1rem 0}
 li {margin-bottom:.6rem}
 h2 {margin-top: 2rem; font-size: 1.3rem}
 `;

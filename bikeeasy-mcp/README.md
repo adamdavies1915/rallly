@@ -1,4 +1,13 @@
-# Bike Easy scheduling for Claude
+# Bike Easy scheduling
+
+## Organize without Claude
+
+1. [Create a Rallly poll](https://rallly.bikeeasy.org/new) in the Bike Easy space. Set a time zone and require participant email addresses. Use 60-minute slots for interviews.
+2. [Open the organizer page](https://rallly-mcp.bikeeasy.org/organize) with the Google account linked to your membership. Select the poll. Share the board voting link, then refresh after responses arrive.
+3. For interviews, enter a candidate address and select trusted interviewers. Copy the private link and share it with that candidate only. Repeat for each candidate. For internal meetings, select a time and guests under **Internal meeting**.
+4. Refresh reservations to see choices. Open the review page, check guests and conflicts in Calendar, add a unique Google Meet, save and send. Return to mark the invitation sent. Close the finished poll in Rallly.
+
+The browser workflow does not call Claude. The same organizer can optionally use the Claude tools below.
 
 Each accepted Bike Easy member can connect Claude with their own linked Google account. Polls and named responses are shared within the space. Booking links and browser approvals belong to the individual organizer. Guests can vote with an external address. Poll data stays in Rallly and the connector uses space-scoped HTTP calls. The connector has no Postgres credentials.
 

@@ -246,3 +246,58 @@ test('New polls belong to the calling member', async (t) => {
     slots: ['2099-01-01T15:00:00Z'],
   });
 });
+test('browser organizer creates a link, reviews a reservation and prepares a meeting without Claude', async (t) => {
+  const local = new Store(':memory:', randomToken());
+  let active = true;
+  const login = new Auth(
+    { ...auth.config, googleClientId: 'example', googleClientSecret: 'test' },
+    local,
+    async () => (active ? actor.id : undefined),
+  );
+  const service = new Scheduling(local, login, s.ralllyUrl, randomToken(), actor);
+  service.poll = async () => poll;
+  service.rallly = async (path) => {
+    assert.equal(path, '/api/v1/polls');
+    return { data: [poll] };
+  };
+  const app = application(login, () => service).listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => app.once('listening', resolve));
+  t.after(() => {
+    app.close();
+  });
+  const addr = app.address();
+  assert.ok(addr && typeof addr === 'object');
+  const base = 'http://127.0.0.1:' + addr.port;
+  const route = base + '/organize?poll=p';
+  const redirect = await fetch(route, { redirect: 'manual' });
+  assert.equal(new URL(redirect.headers.get('location')!).searchParams.get('scope'), 'openid email');
+  const session = randomToken();
+  local.put('browser:' + hash(session), { actor, csrf: 'abc' });
+  const headers = { origin: login.config.baseUrl, cookie: '__Host-review=' + session };
+  const get = async () => (await fetch(route, { headers })).text();
+  assert.match(await (await fetch(base + '/organize', { headers })).text(), /Interview week/);
+  assert.match(await get(), /Create private link/);
+  const post = (action: string, csrf = 'abc') => {
+    const body = new URLSearchParams({ action, csrf, candidate: attendees[0], slot: 'a' });
+    for (const p of attendees.slice(1)) body.append('person', p);
+    return fetch(route, { headers, body, method: 'POST', redirect: 'manual' });
+  };
+  assert.equal((await post('issue', 'invalid')).status, 403);
+  assert.equal((await post('issue')).status, 303);
+  const token = (await get()).match(/book#([\w-]{43})/)?.[1];
+  assert.ok(token);
+  const visit = async (selection?: string) =>
+    (
+      await fetch(base + '/book', {
+        method: 'POST',
+        headers: { origin: headers.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ token, selection }),
+      })
+    ).json();
+  const options = await visit();
+  assert.equal((await visit(options.slots[0].selection)).status, 'reserved');
+  assert.match(await get(), /Review and open Google Calendar/);
+  assert.match((await post('meeting')).headers.get('location')!, /^\/review\//);
+  active = false;
+  assert.equal((await fetch(route, { headers })).status, 403);
+});
