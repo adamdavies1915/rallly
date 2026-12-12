@@ -36,11 +36,14 @@ import { CheckIcon, XIcon } from "lucide-react";
 import React from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
+import { CopyLinkButton } from "@/components/copy-link-button";
 import { SpaceRole } from "@/features/space/components/space-role";
 import { inviteMemberAction } from "@/features/space/member/actions";
 import type { MemberRole } from "@/features/space/schema";
 import { memberRoleSchema } from "@/features/space/schema";
 import { Trans, useTranslation } from "@/i18n/client";
+import { isSelfHosted } from "@/lib/constants";
+import { useFeatureFlag } from "@/lib/feature-flags/client";
 
 function useInviteMemberFormSchema() {
   const { t } = useTranslation();
@@ -124,6 +127,8 @@ function RolePermissions({ role, id }: { role: MemberRole; id?: string }) {
 
 export function InviteMemberForm({ onSuccess }: { onSuccess?: () => void }) {
   const { t } = useTranslation();
+  const emailLogin = useFeatureFlag("emailLogin");
+  const [link, setLink] = React.useState<{ email: string; url: string }>();
   const formSchema = useInviteMemberFormSchema();
   const rolePermissionsId = React.useId();
 
@@ -140,6 +145,9 @@ export function InviteMemberForm({ onSuccess }: { onSuccess?: () => void }) {
       onSuccess: (data) => {
         if (data.ok) {
           switch (data.code) {
+            case "INVITE_LINK":
+              setLink(data);
+              return;
             case "INVITE_SENT":
               toast.success(
                 t("inviteSent", {
@@ -199,6 +207,30 @@ export function InviteMemberForm({ onSuccess }: { onSuccess?: () => void }) {
       },
     }),
   );
+  if (link) {
+    return (
+      <div className="space-y-4">
+        <p className="text-sm">
+          Share this link privately with <strong>{link.email}</strong>. They
+          must sign in with that address. No email was sent.
+        </p>
+        <div className="flex items-center gap-2">
+          <Input
+            readOnly
+            value={link.url}
+            aria-label="Invitation link"
+            onFocus={(e) => e.target.select()}
+          />
+          <CopyLinkButton href={link.url} />
+        </div>
+        <DialogFooter>
+          <Button variant="primary" onClick={onSuccess}>
+            Done
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((data) => inviteMember.mutate(data))}>
@@ -273,7 +305,11 @@ export function InviteMemberForm({ onSuccess }: { onSuccess?: () => void }) {
             loading={inviteMember.isPending}
             type="submit"
           >
-            <Trans i18nKey="inviteMemberFormSubmit" defaults="Send invite" />
+            {isSelfHosted && !emailLogin ? (
+              "Get invite link"
+            ) : (
+              <Trans i18nKey="inviteMemberFormSubmit" defaults="Send invite" />
+            )}
           </Button>
         </DialogFooter>
       </form>

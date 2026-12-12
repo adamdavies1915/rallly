@@ -16,6 +16,8 @@ import { getTotalSeatsForSpace } from "@/features/space/data";
 import { effectiveSpaceMemberWhere } from "@/features/space/member/utils";
 import type { MemberRole } from "@/features/space/schema";
 import { toDBRole } from "@/features/space/utils";
+import { isSelfHosted } from "@/lib/constants";
+import { isFeatureEnabled } from "@/lib/feature-flags/server";
 
 const logger = createLogger("space/member/mutations");
 
@@ -54,6 +56,15 @@ export async function inviteMember({
   role: MemberRole;
   inviter: { id: string; name: string; locale?: string };
 }) {
+  // In SSO-only mode admins share a link without contacting SMTP.
+  const manual = isSelfHosted && !isFeatureEnabled("emailLogin");
+  if (isSelfHosted) email = email.toLowerCase();
+  const link = (id: string) => ({
+    ok: true as const,
+    code: "INVITE_LINK" as const,
+    url: absoluteUrl(`/accept-invite/${id}`),
+    email,
+  });
   const existingUser = await prisma.user.findUnique({
     where: { email },
     include: {
@@ -82,9 +93,11 @@ export async function inviteMember({
 
       revalidateMembersPage();
 
+      if (manual) return link(existingInvite.id);
       return { ok: true as const, code: "INVITE_UPDATED" as const };
     }
 
+    if (manual) return link(existingInvite.id);
     return { ok: false as const, reason: "INVITE_PENDING" as const };
   }
 
@@ -106,6 +119,11 @@ export async function inviteMember({
       inviterId: inviter.id,
     },
   });
+
+  if (manual) {
+    revalidateMembersPage();
+    return link(invite.id);
+  }
 
   try {
     await sendSpaceInviteEmail({
@@ -138,7 +156,10 @@ export async function acceptInvite({
 }) {
   const invite = await prisma.spaceMemberInvite.findUnique({
     where: {
-      spaceId_email: { spaceId, email: user.email },
+      spaceId_email: {
+        spaceId,
+        email: isSelfHosted ? user.email.toLowerCase() : user.email,
+      },
     },
   });
 

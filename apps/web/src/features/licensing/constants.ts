@@ -1,5 +1,6 @@
 export const INSTANCE_LICENSE_TAG = "instance-license";
 /**
- * Default seat limit for self-hosted instances when no license is present
+ * Bike Easy community build: use the existing per-space maximum by default.
+ * This does not activate a commercial license or any branding add-on.
  */
-export const DEFAULT_SEAT_LIMIT = 1;
+export const DEFAULT_SEAT_LIMIT = 100;

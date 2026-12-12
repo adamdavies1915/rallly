@@ -8,6 +8,7 @@ import { cache } from "react";
 import { isBillingEnabled } from "@/features/billing/constants";
 import { getSpaceSubscription } from "@/features/billing/data";
 import { getInstancePolicy } from "@/features/instance-policy/data";
+import { DEFAULT_SEAT_LIMIT as COMMUNITY_SEATS } from "@/features/licensing/constants";
 import { cached_getInstanceLicense } from "@/features/licensing/data";
 import type { LicenseType } from "@/features/licensing/schema";
 import type { MemberDTO } from "@/features/space/member/types";
@@ -67,7 +68,7 @@ export async function getSpaceSeatCount(spaceId: string) {
  * Default seat limit for spaces without active subscriptions
  */
 const DEFAULT_SEAT_LIMIT = 1;
-const MAX_SEAT_LIMIT = 100;
+const MAX_SEAT_LIMIT = COMMUNITY_SEATS;
 
 /**
  * Returns the seat limit for self-hosted instances based on license type
@@ -100,8 +101,8 @@ export async function getTotalSeatsForSpace(spaceId: string): Promise<number> {
       const license = await cached_getInstanceLicense();
 
       if (!license) {
-        // No license found, return default limit
-        return DEFAULT_SEAT_LIMIT;
+        // Community self-hosts share the same capacity as the instance.
+        return COMMUNITY_SEATS;
       }
 
       // If license has explicit seats defined, use that

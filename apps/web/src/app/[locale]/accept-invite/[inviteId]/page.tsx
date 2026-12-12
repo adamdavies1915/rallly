@@ -45,7 +45,8 @@ export default async function JoinPage({
     notFound();
   }
 
-  const isWrongAccount = user.email !== invite.email;
+  const isWrongAccount =
+    user.email.toLowerCase() !== invite.email.toLowerCase();
 
   return (
     <div className="flex h-dvh flex-col items-center gap-12 py-12">

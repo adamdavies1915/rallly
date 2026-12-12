@@ -24,6 +24,7 @@ import { after } from "next/server";
 import { cache } from "react";
 import { getInstanceBranding } from "@/emails/branding";
 import { env } from "@/env";
+import { canUseAccount } from "@/features/auth/data";
 import { linkAnonymousUser } from "@/features/auth/mutations";
 import {
   emailDomain,
@@ -463,7 +464,11 @@ export const authLib = betterAuth({
           | string
           | undefined;
         if (email) {
-          if (isEmailBlocked(email)) {
+          if (
+            ctx.body?.newEmail
+              ? isEmailBlocked(email)
+              : !(await canUseAccount(email, "preflight"))
+          ) {
             throw new APIError("BAD_REQUEST", {
               code: "EMAIL_BLOCKED",
               message:
@@ -667,7 +672,7 @@ export const authLib = betterAuth({
           }
           // The request middleware only sees addresses submitted in a body;
           // social and OIDC callbacks carry theirs in the provider profile.
-          if (isEmailBlocked(user.email)) {
+          if (!(await canUseAccount(user.email, user.emailVerified === true))) {
             throw emailBlockedError();
           }
           // The redirect callback names the provider in the route; the
@@ -731,9 +736,13 @@ export const authLib = betterAuth({
           }
           const user = await prisma.user.findUnique({
             where: { id: session.userId },
-            select: { email: true, isAnonymous: true },
+            select: { email: true, emailVerified: true, isAnonymous: true },
           });
-          if (user && !user.isAnonymous && isEmailBlocked(user.email)) {
+          if (
+            user &&
+            !user.isAnonymous &&
+            !(await canUseAccount(user.email, user.emailVerified === true))
+          ) {
             throw emailBlockedError();
           }
         },
