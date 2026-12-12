@@ -71,9 +71,9 @@ function view(s: Scheduling, i: Invite) {
         }),
   };
 }
-export function listBookings(s: Scheduling, poll: string) {
+export function listBookings(s: Scheduling, poll?: string) {
   return active(s)
-    .filter((i) => same(s.actor, i.owner) && i.poll_id === poll)
+    .filter((i) => same(s.actor, i.owner) && (poll === undefined || i.poll_id === poll))
     .map((i) => view(s, i));
 }
 export function revoke(s: Scheduling, id: string) {

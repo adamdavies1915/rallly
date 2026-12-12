@@ -301,3 +301,47 @@ test('browser organizer creates a link, reviews a reservation and prepares a mee
   active = false;
   assert.equal((await fetch(route, { headers })).status, 403);
 });
+
+test('dashboard calls require server credentials and recheck the exact active member', async (t) => {
+  const secret = randomToken();
+  const previous = process.env.INTERVIEW_DASHBOARD_SECRET;
+  process.env.INTERVIEW_DASHBOARD_SECRET = secret;
+  const local = new Store(':memory:', randomToken());
+  const service = new Scheduling(local, auth, s.ralllyUrl, randomToken(), actor);
+  service.poll = s.poll;
+  const app = application(auth, () => service).listen(0, '127.0.0.1');
+  if (previous === undefined) delete process.env.INTERVIEW_DASHBOARD_SECRET;
+  else process.env.INTERVIEW_DASHBOARD_SECRET = previous;
+  await new Promise<void>((resolve) => app.once('listening', resolve));
+  t.after(() => {
+    app.close();
+  });
+  const addr = app.address();
+  assert.ok(addr && typeof addr === 'object');
+  const post = (command: object, who = actor, key = secret) =>
+    fetch('http://127.0.0.1:' + addr.port + '/internal/interviews', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({ actor: who, command }),
+    });
+  const details = { action: 'details', poll: 'p' };
+  assert.equal((await post(details, actor, 'wrong')).status, 403);
+  assert.equal((await post(details, { ...actor, id: 'old' })).status, 403);
+  const issue = {
+    action: 'issue',
+    poll: 'p',
+    candidates: [attendees[0]],
+    panel: attendees.slice(1),
+    automatic: false,
+  };
+  assert.equal((await post(issue)).status, 200);
+  const data = await (await post(details)).json();
+  assert.equal(data.rows.length, 1);
+  assert.ok(data.rows[0].url.includes('/book#'));
+  const summary = await (await post({ action: 'summary' })).json();
+  assert.deepEqual(summary.rows, [{ poll: 'p', status: 'waiting' }]);
+  const release = { action: 'release', poll: 'other', booking: data.rows[0].id };
+  assert.equal((await post(release)).status, 404);
+  assert.equal((await post({ ...release, poll: 'p' })).status, 200);
+  assert.deepEqual((await (await post(details)).json()).rows, []);
+});

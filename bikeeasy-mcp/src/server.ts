@@ -1,3 +1,4 @@
+import { dashboard } from './dashboard.js';
 import { deliver } from './calendar.js';
 import { organizer } from './organize.js';
 import { infoCss, infoPages } from './info.js';
@@ -135,6 +136,7 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
     }
     next();
   });
+  app.use('/internal/interviews', dashboard(auth, scoped, process.env.INTERVIEW_DASHBOARD_SECRET));
   app.use('/organize', organizer(auth, scoped));
   app.get('/info.css', (_, res) => res.type('css').send(infoCss));
   for (const { path, html } of infoPages) {
