@@ -1,3 +1,4 @@
+import { same, type Actor } from './auth.js';
 import { z } from 'zod';
 import { hash, randomToken } from './store.js';
 import { validateAssignment, type Poll, type Scheduling, type Plan, type Schedule } from './scheduling.js';
@@ -11,6 +12,7 @@ export const linkSchema = z.object({
   expires_in_days: z.number().int().min(1).max(30).default(7),
 });
 type Invite = z.output<typeof linkSchema> & {
+  owner: Actor;
   token: string;
   expires: number;
   choice?: { start: string; end: string; panel: string[]; plan: string };
@@ -67,13 +69,13 @@ function view(s: Scheduling, i: Invite) {
 }
 export function listBookings(s: Scheduling, poll: string) {
   return active(s)
-    .filter((i) => i.poll_id === poll)
+    .filter((i) => same(s.actor, i.owner) && i.poll_id === poll)
     .map((i) => view(s, i));
 }
 export function revoke(s: Scheduling, id: string) {
   return locked(s, () => {
     const i = s.store.get<Invite>(prefix + id);
-    if (!i) throw Error('Expired');
+    if (!i || !same(i.owner, s.actor)) throw Error('Expired');
     if (i.choice) {
       const plan = s.store.get<Plan>('plan:' + i.choice.plan);
       if (plan?.status !== 'pending' && !(plan?.status === 'failed' && !plan.attempted))
@@ -94,9 +96,10 @@ export async function issue(s: Scheduling, input: z.output<typeof linkSchema>) {
   requirePoll(await s.poll(input.poll_id));
   return locked(s, () => {
     const previous = active(s).find((i) => i.poll_id === input.poll_id && i.candidate === input.candidate);
+    if (previous && !same(previous.owner, s.actor)) throw Error('Already booked');
     if (previous) return view(s, previous);
     const ttl = input.expires_in_days * 86400;
-    const i = { ...input, token: randomToken(), expires: Date.now() + ttl * 1000 };
+    const i = { ...input, owner: s.actor, token: randomToken(), expires: Date.now() + ttl * 1000 };
     s.store.put(key(i.token), i, ttl);
     return view(s, i);
   });
@@ -107,13 +110,13 @@ async function availability(s: Scheduling, i: Invite, poll: Poll) {
     .filter((o) => o.duration === 60 && Date.parse(o.startTime) > Date.now())
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
   if (!options.length) return [];
-  const ids = [...new Set([s.auth.config.organizer, ...i.board_members])];
+  const ids = [...new Set([s.actor.email, ...i.board_members])];
   const { calendars } = await s.google('freeBusy', 'POST', {
     timeMin: options[0].startTime,
     timeMax: new Date(Date.parse(options.at(-1)!.startTime) + 3600000).toISOString(),
     items: ids.map((id) => ({ id })),
   });
-  const host = calendars?.[s.auth.config.organizer];
+  const host = calendars?.[s.actor.email];
   if (!Array.isArray(host?.busy) || host.errors) throw Error('Cannot verify organizer calendar availability');
   const holds = active(s);
   const load = (email: string) =>
@@ -156,7 +159,7 @@ function receipt(s: Scheduling, i: Invite) {
 export async function visit(s: Scheduling, token: string, selection?: string) {
   const id = key(token);
   const i = s.store.get<Invite>(id);
-  if (!i) return null;
+  if (!i || !same(i.owner, s.actor)) return null;
   if (i.choice) return receipt(s, i);
   const poll = await s.poll(i.poll_id);
   const options = await availability(s, i, poll);
@@ -188,7 +191,7 @@ export async function visit(s: Scheduling, token: string, selection?: string) {
       input,
       {
         title: i.title,
-        organizer: s.auth.config.organizer,
+        organizer: s.actor.email,
         ...slot,
         candidate: i.candidate,
         board_members: o.panel,

@@ -1,17 +1,26 @@
 # Bike Easy scheduling for Claude
 
-One organizer uses Claude. Guests can vote with an external address. Poll data stays in Rallly and the connector uses space-scoped HTTP calls. The connector has no Postgres credentials.
+Each accepted Bike Easy member can connect Claude with their own linked Google account. Polls and named responses are shared within the space. Calendar grants, booking links and browser approvals belong to the individual organizer. Guests can vote with an external address. Poll data stays in Rallly and the connector uses space-scoped HTTP calls. The connector has no Postgres credentials.
 
 ## Enable the services
 
-1. Use a dedicated Bike Easy Mailjet account. Verify the sender and authenticate the domain. In Coolify's Rallly runtime secrets set `SMTP_USER` to the Mailjet API key and `SMTP_PWD` to the secret key. After approval to enable mail, set `SMTP_HOST=in-v3.mailjet.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, and `REGISTRATION_ENABLED=true`. Keep `ALLOWED_EMAILS` restricted to approved organizers, separated by commas. Redeploy. Signing in can send real email.
+1. Keep `ALLOWED_EMAILS` restricted to the initial admin and enable `REGISTRATION_ENABLED` for invitation-based onboarding. With email login disabled, use **Members → Invite member → Get invite link** and share the link privately. SMTP is optional for Google sign-in. Rallly email invitations require working SMTP.
 2. Sign in as the owner. Claim administration at `/control-panel`. In the intended space open **Settings → API keys**, create a dedicated key and save it only in the MCP app's `RALLLY_API_KEY` runtime secret.
-3. In [Google Cloud](https://console.cloud.google.com/) create a Bike Easy project, enable Google Calendar API, and configure Google Auth Platform branding and audience. For the connector, use Internal if available to the organizer. Under Data Access allow openid, email, calendar.events and calendar.freebusy. Under Clients create a Web application with this exact authorized redirect URI.
+3. In [Google Cloud](https://console.cloud.google.com/) create a Bike Easy project, enable Google Calendar API, and configure Google Auth Platform branding and audience. Use External for outside accounts. In Testing, add each organizer under Audience → Test users. Calendar authorization expires after seven days in Testing. Under Data Access allow openid, email, calendar.events and calendar.freebusy. Under Clients create a Web application with both authorized redirect URIs.
 
    `https://rallly-mcp.bikeeasy.org/oauth/google/callback`
 
-   Set the MCP app's `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Coolify. Redeploy. The organizer needs a Meet-enabled Google calendar. Outside board members can attend without authorizing this app. For separate board calendar connections use an External Google client in Rallly, with approved test users during testing. Check Workspace policy and verification before public release. The connector never uses board members' tokens.
-4. In Claude open **Settings → Connectors → Add custom connector** (or **Customize → Connectors → + Add**). Enter **Bike Easy** and `https://rallly-mcp.bikeeasy.org/mcp`. Choose **Use your own OAuth client**. Copy `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` from Coolify directly into Claude. Sign in with the configured organizer account. The connector allows only the Claude callback and verifies that Google identity. Claude does not supply a personal account identifier to this service. Keep these credentials private.
+   `https://rallly.bikeeasy.org/api/auth/callback/google`
+
+   Set the Google client credentials in Coolify for both services. Use a Meet-enabled Google calendar for scheduling.
+
+## Connect your Claude account
+
+1. Sign in at [Rallly](https://rallly.bikeeasy.org) with the exact Google account invited to Bike Easy. Accept the space invitation. A pending invite alone cannot authorize Claude.
+2. In Claude open **Settings → Connectors → Add custom connector** or **Customize → Connectors → + Add**. Enter **Bike Easy** and `https://rallly-mcp.bikeeasy.org/mcp`. Leave OAuth client credentials blank. Choose **Connect** and select the same Google account. Grant Calendar permissions.
+3. Ask Claude to list polls. Approve sends in the browser with the same account. Reconnect when Google consent expires. Connections made before the multi-user upgrade require reconnection.
+
+The connector accepts only the Claude callback and verifies current Rallly space membership against the Google account ID and email. Removing a member blocks their Claude requests, approvals and candidate links. Shared polls remain in the space. Legacy static client credentials stay in Coolify.
 
 ## Schedule
 
@@ -21,7 +30,7 @@ Approving an event sends Google Calendar invitations and requests a unique Meet.
 
 ## Rotation and operations
 
-Create a second Rallly key, replace `RALLLY_API_KEY`, redeploy MCP, verify `list_polls`, then revoke the old key. Never paste secrets into chat. Use one replica and a persistent volume at `/data` for `STATE_PATH=/data/auth.db`. Keep the 32-byte base64 `STATE_ENCRYPTION_KEY` stable. Losing the key or volume requires reauthorization and loses operation history. Configure `BASE_URL`, `RALLLY_URL` and `ORGANIZER` as runtime values. Use Node 24, `npm ci`, `npm run build` and `npm test` for local checks. Tests use mock delivery.
+Create a second Rallly key, replace `RALLLY_API_KEY`, redeploy MCP, verify `list_polls`, then revoke the old key. Never paste secrets into chat. Use one replica and a persistent volume at `/data` for `STATE_PATH=/data/auth.db`. Keep the 32-byte base64 `STATE_ENCRYPTION_KEY` stable. Losing the key or volume requires reauthorization and loses operation history. Configure `BASE_URL`, `RALLLY_URL` and the legacy `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET` as runtime values. Use Node 24, `npm ci`, `npm run build` and `npm test` for local checks. Tests use mock delivery.
 
 [Claude setup](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) · [Mailjet](https://documentation.mailjet.com/hc/en-us/articles/37251169295003--Quick-Start-with-Mailjet) · [Google OAuth](https://developers.google.com/workspace/guides/create-credentials) · [Rallly configuration](https://support.rallly.co/self-hosting/configuration)
 

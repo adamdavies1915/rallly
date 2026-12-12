@@ -16,7 +16,13 @@ function setup() {
     clientId: 'c',
     clientSecret: randomToken(),
   };
-  const s = new Scheduling(store, new Auth(config, store), 'https://poll.example.org', randomToken());
+  const s = new Scheduling(
+    store,
+    new Auth(config, store, async () => '1'),
+    'https://poll.example.org',
+    randomToken(),
+    { email: config.organizer, id: '1', sub: 'a' },
+  );
   const options = ['16:00', '16:30', '17:00', '18:00'].map((time, i) => ({
     id: String(i),
     startTime: '2099-02-02T' + time + ':00Z',
@@ -108,6 +114,23 @@ test('visible calendar conflicts and no tentative panelists', async () => {
   const data = await visit(s, a);
   assert.ok(data && 'slots' in data && data.slots);
   assert.equal(data.slots.length, 1);
-  calendars[s.auth.config.organizer].busy.push({ start: block.end, end: '2099-02-02T18:00:00Z' });
+  calendars[s.actor.email].busy.push({ start: block.end, end: '2099-02-02T18:00:00Z' });
   assert.deepEqual(await visit(s, a, data.slots[0].selection), { status: 'unavailable' });
+});
+test('private booking links are isolated across members of a shared poll', async () => {
+  const { s, create } = setup();
+  const token = await create('private');
+  const other = new Scheduling(s.store, s.auth, s.ralllyUrl, s.key, {
+    email: 'another@example.net',
+    sub: 'b',
+    id: '2',
+  });
+  other.poll = s.poll;
+  assert.deepEqual(listBookings(other, 'p'), []);
+  assert.equal(await visit(other, token), null);
+  assert.throws(() => revoke(other, listBookings(s, 'p')[0].booking_id));
+  await assert.rejects(
+    issue(other, linkSchema.parse({ poll_id: 'p', candidate: 'private@example.net', board_members: board })),
+  );
+  assert.equal(listBookings(s, 'p').length, 1);
 });
