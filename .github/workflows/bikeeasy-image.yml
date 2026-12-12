@@ -2,6 +2,7 @@ name: Bike Easy Rallly image
 on:
   push:
     branches: [adamdavies1915/bikeeasy-interviews]
+    paths-ignore: ['bikeeasy-mcp/**', '.github/workflows/bikeeasy-mcp.yml', 'BIKE_EASY.md']
   workflow_dispatch:
 permissions:
   contents: read
