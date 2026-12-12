@@ -34,7 +34,7 @@ const messages = {
   empty: ['No times available', 'Please check back later or ask your organizer about other dates.'],
   confirm: [
     'Reserve this time?',
-    'We’ll hold this hour for you. The organizer will review your selection before sending a Google Calendar invitation.',
+    'We’ll hold this hour for you. Booking may send a Google Calendar invitation to you and the interviewers immediately.',
   ],
   reserved: [
     'Time reserved',

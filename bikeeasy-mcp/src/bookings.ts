@@ -1,6 +1,7 @@
+import { deliver, organizerBusy } from './calendar.js';
 import { same, type Actor } from './auth.js';
 import { z } from 'zod';
-import { hash, randomToken } from './store.js';
+import { hash, randomToken, type Store } from './store.js';
 import { validateAssignment, type Poll, type Scheduling, type Plan, type Schedule } from './scheduling.js';
 
 const address = z.email().transform((v) => v.toLowerCase());
@@ -12,6 +13,7 @@ export const linkSchema = z.object({
   expires_in_days: z.number().int().min(1).max(30).default(7),
 });
 type Invite = z.output<typeof linkSchema> & {
+  automatic?: boolean;
   owner: Actor;
   token: string;
   expires: number;
@@ -22,11 +24,12 @@ const overlaps = (a: Busy, b: Busy) =>
   Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
 const prefix = 'booking:';
 const key = (token: string) => prefix + hash(token);
-const active = (s: Scheduling) =>
-  s.store.db
+const active = (s: Scheduling) => activeInvites(s.store);
+const activeInvites = (store: Store) =>
+  store.db
     .prepare("SELECT id FROM state WHERE id GLOB 'booking:*' AND expires > ?")
     .all(Date.now())
-    .flatMap((row) => s.store.get<Invite>(String(row.id)) ?? []);
+    .flatMap((row) => store.get<Invite>(String(row.id)) ?? []);
 function locked<T>(s: Scheduling, fn: () => T) {
   s.store.db.exec('BEGIN IMMEDIATE');
   try {
@@ -50,6 +53,7 @@ export function checkReservation(s: Scheduling, slot: Busy, plan?: Plan) {
 function view(s: Scheduling, i: Invite) {
   return {
     booking_id: hash(i.token),
+    automatic: !!i.automatic,
     candidate: i.candidate,
     poll_id: i.poll_id,
     expires: new Date(i.expires).toISOString(),
@@ -86,23 +90,48 @@ export function revoke(s: Scheduling, id: string) {
     return { revoked: true };
   });
 }
+// The shared address is a routing key only. A Google-verified candidate
+// can retrieve only their own unexpired, individually revocable invitation.
+export const groupId = (owner: Actor, poll: string) => hash(JSON.stringify([owner.id, poll]));
+export function candidateLink(store: Store, group: string, email: string) {
+  return activeInvites(store).find((i) => groupId(i.owner, i.poll_id) === group && i.candidate === email);
+}
 function requirePoll(p: Poll) {
   if (p.status !== 'open' || p.kind !== 'time' || !p.timeZone || !p.options.some((o) => o.duration === 60))
     throw Error('Open timed poll with one-hour slots required');
 }
 export async function issue(s: Scheduling, input: z.output<typeof linkSchema>) {
-  if (new Set([...input.board_members, input.candidate]).size !== input.board_members.length + 1)
-    throw Error('Duplicate attendees');
-  requirePoll(await s.poll(input.poll_id));
-  return locked(s, () => {
-    const previous = active(s).find((i) => i.poll_id === input.poll_id && i.candidate === input.candidate);
-    if (previous && !same(previous.owner, s.actor)) throw Error('Already booked');
-    if (previous) return view(s, previous);
-    const ttl = input.expires_in_days * 86400;
-    const i = { ...input, owner: s.actor, token: randomToken(), expires: Date.now() + ttl * 1000 };
-    s.store.put(key(i.token), i, ttl);
-    return view(s, i);
-  });
+  return (await issueBatch(s, [input], false))[0];
+}
+export async function issueBatch(s: Scheduling, inputs: z.output<typeof linkSchema>[], automatic: boolean) {
+  if (automatic && !s.auth.canSend(s.actor)) throw Error('Connect Calendar first');
+  if (
+    !inputs.length ||
+    inputs.some(
+      (input) =>
+        input.poll_id !== inputs[0].poll_id ||
+        new Set([...input.board_members, input.candidate]).size !== input.board_members.length + 1,
+    )
+  )
+    throw Error('Invalid roster');
+  requirePoll(await s.poll(inputs[0].poll_id));
+  return locked(s, () =>
+    inputs.map((input) => {
+      const previous = active(s).find((i) => i.poll_id === input.poll_id && i.candidate === input.candidate);
+      if (previous && !same(previous.owner, s.actor)) throw Error('Already booked');
+      if (previous) return view(s, previous);
+      const ttl = input.expires_in_days * 86400;
+      const i = {
+        ...input,
+        automatic,
+        owner: s.actor,
+        token: randomToken(),
+        expires: Date.now() + ttl * 1000,
+      };
+      s.store.put(key(i.token), i, ttl);
+      return view(s, i);
+    }),
+  );
 }
 async function availability(s: Scheduling, i: Invite, poll: Poll) {
   requirePoll(poll);
@@ -110,6 +139,14 @@ async function availability(s: Scheduling, i: Invite, poll: Poll) {
     .filter((o) => o.duration === 60 && Date.parse(o.startTime) > Date.now())
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
   if (!options.length) return [];
+  const conflicts =
+    i.automatic && s.auth.canSend(s.actor)
+      ? await organizerBusy(
+          s,
+          options[0].startTime,
+          new Date(Date.parse(options.at(-1)!.startTime) + 3600000).toISOString(),
+        )
+      : [];
   const holds = active(s);
   const load = (email: string) =>
     holds.filter((v) => v.poll_id === i.poll_id && v.choice?.panel.includes(email)).length;
@@ -118,7 +155,8 @@ async function availability(s: Scheduling, i: Invite, poll: Poll) {
     .sort((a, b) => a.count - b.count || a.tie.localeCompare(b.tie));
   return options.flatMap((o) => {
     const slot = { start: o.startTime, end: new Date(Date.parse(o.startTime) + 3600000).toISOString() };
-    if (holds.some((h) => h.choice && overlaps(h.choice, slot))) return [];
+    if (conflicts.some((b) => overlaps(b, slot)) || holds.some((h) => h.choice && overlaps(h.choice, slot)))
+      return [];
     const panel = ranked
       .filter(({ email }) => {
         const replies = poll.participants.filter((p) => p.email?.toLowerCase() === email);
@@ -147,7 +185,8 @@ export async function visit(s: Scheduling, token: string, selection?: string) {
   if (i.choice) return receipt(s, i);
   const poll = await s.poll(i.poll_id);
   const options = await availability(s, i, poll);
-  return locked(s, () => {
+  let send: string | undefined;
+  const result = locked(s, () => {
     const current = s.store.get<Invite>(id);
     if (!current) return null;
     if (current.choice) return receipt(s, current);
@@ -182,10 +221,17 @@ export async function visit(s: Scheduling, token: string, selection?: string) {
       },
       id,
     );
+    if (current.automatic && s.auth.canSend(s.actor)) send = plan.operation_id;
     current.choice = { start: o.start, end: o.end, panel: o.panel, plan: plan.operation_id };
     const ttl = Math.min(86400 * 365, Math.ceil((Date.parse(o.end) - Date.now()) / 1000) + 86400 * 7);
     current.expires = Date.now() + ttl * 1000;
     s.store.put(id, current, ttl);
     return receipt(s, current);
   });
+  if (send) {
+    await deliver(s, send);
+    const saved = s.store.get<Invite>(id);
+    return saved?.choice ? receipt(s, saved) : null;
+  }
+  return result;
 }

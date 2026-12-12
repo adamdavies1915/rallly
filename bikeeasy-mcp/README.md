@@ -4,8 +4,8 @@
 
 1. [Create a Rallly poll](https://rallly.bikeeasy.org/new) in the Bike Easy space. Set a time zone and require participant email addresses. Use 60-minute slots for interviews.
 2. [Open the organizer page](https://rallly-mcp.bikeeasy.org/organize) with the Google account linked to your membership. Select the poll. Share the board voting link, then refresh after responses arrive.
-3. For interviews, enter a candidate address and select trusted interviewers. Copy the private link and share it with that candidate only. Repeat for each candidate. For internal meetings, select a time and guests under **Internal meeting**.
-4. Refresh reservations to see choices. Open the review page, check guests and conflicts in Calendar, add a unique Google Meet, save and send. Return to mark the invitation sent. Close the finished poll in Rallly.
+3. For interviews, enter one or more comma-separated candidate addresses and select trusted interviewers. Share the reusable link for this poll with the candidates. It matches each verified Google address to an individual invitation. Anyone without Google can use their own private link instead. For internal meetings, select a time and guests under **Internal meeting**.
+4. For manual scheduling, refresh reservations to see choices. Open the review page, check guests and conflicts in Calendar, add a unique Google Meet, save and send. Return to mark the invitation sent. Close the finished poll in Rallly.
 
 The browser workflow does not call Claude. The same organizer can optionally use the Claude tools below.
 
@@ -22,6 +22,12 @@ Each accepted Bike Easy member can connect Claude with their own linked Google a
    `https://rallly.bikeeasy.org/api/auth/callback/google`
 
    Set the Google client credentials in Coolify for both services. Use a Meet-enabled Google calendar for scheduling.
+
+## Optional Workspace calendar
+
+Keep the External sign-in client unchanged. Set up a separate Internal OAuth web application in the Bike Easy organization, enable Google Calendar API, and register `https://rallly-mcp.bikeeasy.org/oauth/internal/callback`. Request openid, email, calendar.events.owned and calendar.freebusy. Store the web client in Coolify runtime secrets `INTERNAL_GOOGLE_CLIENT_ID` and `INTERNAL_GOOGLE_CLIENT_SECRET`. Redeploy, then connect in **Organize** as a Bike Easy Workspace member. External organizers continue to use Calendar drafts. Guests can have any email domain.
+
+Real Calendar writes are disabled by default. After explicit approval, set `INTERNAL_CALENDAR_SEND=true` and redeploy. For new candidate invitations the organizer can opt into automatic scheduling. Existing invitations keep their original mode. Availability uses poll votes and the connected organizer’s primary calendar. Each reservation creates an event without guests first. Guests are added only after Meet is ready. If a write is uncertain, inspect the organizer’s Calendar for a partially created event before taking any action. Automatic delivery can also be requested from the review page for a pending meeting. Choosing one method avoids duplicate invitations.
 
 ## Connect your Claude account
 
@@ -51,7 +57,7 @@ Create a second Rallly key, replace `RALLLY_API_KEY`, redeploy MCP, verify `list
 4. Ask Claude to run `list_bookings` for the poll and show your review links. Review each reservation before sending Calendar invitations. Check again for new reservations manually. Keep the poll open until all invitations are sent.
 5. Use `revoke_booking` to invalidate an unused link or release a pending reservation. Tell the candidate separately. A failed pre-send check can also be released. If delivery was attempted, verify Calendar directly before taking any further action.
 
-Only unambiguous responses from roster addresses are counted. The connector requires two definite votes and favors fewer assigned interviews in this poll. There are no live calendar conflict checks. One reservation blocks overlaps across the organizer's interview polls. The candidate link is private, not proof of identity. Check the organizer’s availability manually. Pending holds persist through the interview unless released. Use a single persistent instance. No automatic reminders or cancellation emails.
+Only unambiguous responses from roster addresses are counted. The connector requires two definite votes and favors fewer assigned interviews in this poll. Manual drafts require an organizer conflict check. One reservation blocks overlaps across the organizer's interview polls. The candidate link is private, not proof of identity. Check the organizer’s availability manually. Pending holds persist through the interview unless released. Use a single persistent instance. No automatic reminders or cancellation emails.
 
 ## Booking page UI
 

@@ -22,6 +22,9 @@ export interface AuthConfig {
   baseUrl: string;
   googleClientId: string;
   googleClientSecret: string;
+  internalId?: string;
+  internalSecret?: string;
+  sendCalendar?: boolean;
   clientId: string;
   clientSecret: string;
 }
@@ -37,7 +40,24 @@ type Flow = {
   grant?: Grant;
   review?: string;
   organize?: string;
+  internal?: Actor;
+  group?: string;
 };
+export const calendarScopes = [
+  'https://www.googleapis.com/auth/calendar.events.owned',
+  'https://www.googleapis.com/auth/calendar.freebusy',
+];
+export const workspace = (actor: Actor) => actor.email.endsWith('@bikeeasy.org');
+export const calendarKey = (a: Actor) => 'internal-calendar:' + hash(JSON.stringify([a.sub, a.id, a.email]));
+export function verifyInternal(expected: Actor, actual: Actor, hd: unknown, scope: string) {
+  if (
+    !workspace(actual) ||
+    !same(expected, actual) ||
+    hd !== 'bikeeasy.org' ||
+    !calendarScopes.every((s) => scope.split(' ').includes(s))
+  )
+    throw Error('Internal account or permissions mismatch');
+}
 const googleKeys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 export const cookie = (req: Request, name: string) =>
   (req.headers.cookie ?? '')
@@ -117,7 +137,27 @@ export class Auth implements OAuthServerProvider {
       },
     });
   }
-  googleLogin(res: Response, target: { grant?: Grant; review?: string; organize?: string }) {
+  canConnect(actor: Actor) {
+    return (
+      workspace(actor) &&
+      !!this.config.internalId &&
+      !!this.config.internalSecret &&
+      this.config.internalId !== this.config.googleClientId
+    );
+  }
+  calendar(actor: Actor) {
+    return this.canConnect(actor) ? this.store.get<string>(calendarKey(actor)) : undefined;
+  }
+  canSend(actor: Actor) {
+    return this.config.sendCalendar === true && !!this.calendar(actor);
+  }
+  googleLogin(
+    res: Response,
+    target: { grant?: Grant; review?: string; organize?: string; internal?: Actor; group?: string },
+  ) {
+    const internal = target.internal;
+    if (internal && !this.canConnect(internal)) throw Error('Unavailable');
+
     if (!this.config.googleClientId || !this.config.googleClientSecret) {
       res.status(503).send('Google authorization is not configured yet.');
       return;
@@ -130,11 +170,12 @@ export class Auth implements OAuthServerProvider {
     res.cookie('__Host-flow', browser, { ...cookieOptions, maxAge: 600000 });
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({
-      client_id: this.config.googleClientId,
-      redirect_uri: this.config.baseUrl + '/oauth/google/callback',
+      client_id: internal ? this.config.internalId! : this.config.googleClientId,
+      redirect_uri: this.config.baseUrl + (internal ? '/oauth/internal/callback' : '/oauth/google/callback'),
       response_type: 'code',
-      scope: 'openid email',
-      prompt: 'select_account',
+      scope: internal ? ['openid', 'email', ...calendarScopes].join(' ') : 'openid email',
+      prompt: internal ? 'consent' : 'select_account',
+      ...(internal ? { access_type: 'offline', hd: 'bikeeasy.org', login_hint: internal.email } : {}),
       state,
       nonce,
       code_challenge: hash(verifier),
@@ -142,32 +183,37 @@ export class Auth implements OAuthServerProvider {
     }).toString();
     res.redirect(url.href);
   }
-  async googleCallback(req: Request, res: Response) {
+  async googleCallback(req: Request, res: Response, internalRoute = false) {
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const flow = this.store.take<Flow>('flow:' + hash(state));
     res.clearCookie('__Host-flow', cookieOptions);
     if (
       !flow ||
+      !!flow.internal !== internalRoute ||
       flow.browser !== hash(cookie(req, '__Host-flow') ?? '') ||
       typeof req.query.code !== 'string'
     )
       throw new Error('Authorization failed');
+    const internal = flow.internal;
+    if (internal && !this.canConnect(internal)) throw Error('Unavailable');
     const response = await fetch('https://oauth2.googleapis.com/token', {
+      redirect: 'error',
       method: 'POST',
       signal: AbortSignal.timeout(20000),
       body: new URLSearchParams({
-        client_id: this.config.googleClientId,
-        client_secret: this.config.googleClientSecret,
-        redirect_uri: this.config.baseUrl + '/oauth/google/callback',
+        client_id: internal ? this.config.internalId! : this.config.googleClientId,
+        client_secret: internal ? this.config.internalSecret! : this.config.googleClientSecret,
+        redirect_uri:
+          this.config.baseUrl + (internal ? '/oauth/internal/callback' : '/oauth/google/callback'),
         code: req.query.code,
         code_verifier: flow.verifier,
         grant_type: 'authorization_code',
       }),
     });
     if (!response.ok) throw new Error('Authorization failed');
-    const tokens = (await response.json()) as { id_token: string };
+    const tokens = (await response.json()) as { id_token: string; refresh_token?: string; scope?: string };
     const { payload } = await jwtVerify(tokens.id_token, googleKeys, {
-      audience: this.config.googleClientId,
+      audience: internal ? this.config.internalId! : this.config.googleClientId,
       issuer: ['https://accounts.google.com', 'accounts.google.com'],
     });
     if (
@@ -179,9 +225,29 @@ export class Auth implements OAuthServerProvider {
       throw new Error('Account is not authorized');
     const email = payload.email.toLowerCase(),
       sub = payload.sub;
+    if (flow.group) {
+      const { candidateLink } = await import('./bookings.js');
+      const invite = candidateLink(this.store, flow.group, email);
+      if (!invite || !(await this.active(invite.owner))) {
+        res
+          .status(403)
+          .send(
+            'Use the Google account invited to this interview or ask the organizer for a private booking link.',
+          );
+        return;
+      }
+      res.set('Referrer-Policy', 'no-referrer');
+      res.redirect('/book#' + invite.token);
+      return;
+    }
     const id = await this.resolve(email, sub);
     if (!id) throw Error('Membership required');
     const actor = { email, sub, id };
+    if (internal) {
+      verifyInternal(internal, actor, payload.hd, tokens.scope ?? '');
+      if (!tokens.refresh_token) throw Error('Missing offline consent');
+      this.store.put(calendarKey(actor), tokens.refresh_token);
+    }
     if (flow.review && !same(actor, this.store.get<{ owner: Actor }>('plan:' + flow.review)?.owner))
       throw Error('Wrong organizer');
     const browserSession = randomToken();

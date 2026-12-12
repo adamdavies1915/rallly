@@ -1,3 +1,4 @@
+import { deliver } from './calendar.js';
 import { organizer } from './organize.js';
 import { infoCss, infoPages } from './info.js';
 import { issue, listBookings, revoke, linkSchema, visit } from './bookings.js';
@@ -183,6 +184,14 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
     }
     res.json(result);
   });
+  app.get('/interview/:group', (req, res) => {
+    const group = opaque.safeParse(req.params.group);
+    if (!group.success) {
+      res.sendStatus(404);
+      return;
+    }
+    auth.googleLogin(res, { group: group.data });
+  });
   app.get('/health', (_, res) => res.send('ok'));
   app.use(
     mcpAuthRouter({
@@ -193,6 +202,7 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
       scopesSupported: ['scheduling'],
     }),
   );
+  app.get('/oauth/internal/callback', async (req, res) => auth.googleCallback(req, res, true));
   app.get('/oauth/google/callback', async (req, res) => auth.googleCallback(req, res));
   app.use(
     '/mcp',
@@ -281,6 +291,8 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
         ${
           status === 'pending'
             ? `<h2>Send with Google Meet</h2>
+        ${auth.canSend(owner) ? `<form method="post"><input type="hidden" name="csrf" value="${session.csrf}"><button name="send" value="workspace">Create Google Meet and send invitations</button></form><p>Or send manually in Calendar below. Choose just one method.</p>` : ''}
+        ${result ? '<p>Automatic scheduling could not proceed. Check availability and your Calendar connection before retrying.</p>' : ''}
         <ol><li>Check for calendar conflicts and existing invitations. Each click opens a new draft.</li>
         <li>Check the Google account and guest list. If there’s no unique Meet link, click <strong>Add Google Meet video conferencing</strong>.</li>
         <li>Choose <strong>Save</strong>, then <strong>Send</strong>. Return here to record it.</li></ol>
@@ -291,7 +303,7 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
         <p><button>Mark as sent</button></p></form><p>This records your confirmation. It won’t send a second invitation.</p>`
             : status === 'sent'
               ? 'Invitation recorded as sent. Check Google Calendar for guest responses.'
-              : 'Check the event in Google Calendar before retrying.'
+              : 'Check your primary Google Calendar. An event may exist without invitations. Confirm Meet and guests on that event before making changes.'
         }</main></body></html>`);
         return;
       }
@@ -314,6 +326,11 @@ export function application(auth: Auth, scoped: (actor: Actor) => Scheduling) {
       req.body?.csrf !== session.csrf
     ) {
       res.sendStatus(403);
+      return;
+    }
+    if (operation.kind === 'event' && req.body.send === 'workspace') {
+      await deliver(s, id);
+      res.redirect(303, '/review/' + id);
       return;
     }
     if (operation.kind === 'event' && req.body.confirmed !== 'meet') {
@@ -341,6 +358,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       baseUrl: env('BASE_URL'),
       clientId: env('MCP_CLIENT_ID'),
       clientSecret: env('MCP_CLIENT_SECRET'),
+      internalId: process.env.INTERNAL_GOOGLE_CLIENT_ID,
+      internalSecret: process.env.INTERNAL_GOOGLE_CLIENT_SECRET,
+      sendCalendar: process.env.INTERNAL_CALENDAR_SEND === 'true',
       googleClientId: process.env.GOOGLE_CLIENT_ID || '',
       googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
     },
