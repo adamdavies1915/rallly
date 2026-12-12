@@ -2,7 +2,7 @@ name: Bike Easy connector
 on:
   push:
     branches: [adamdavies1915/bikeeasy-interviews]
-    paths: ['bikeeasy-mcp/**', '.github/workflows/bikeeasy-mcp.yml']
+    paths: ['bikeeasy-mcp/**', 'packages/ui/src/**', 'packages/tailwind-config/shared-styles.css', '.github/workflows/bikeeasy-mcp.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +19,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
-          context: bikeeasy-mcp
+          context: .
+          file: bikeeasy-mcp/Dockerfile
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
           push: true
           tags: |
             ghcr.io/adamdavies1915/rallly-bikeeasy-mcp:${{ github.sha }}

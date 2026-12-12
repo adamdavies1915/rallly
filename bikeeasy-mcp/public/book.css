@@ -1,0 +1,13 @@
+@import '../dist/packages/tailwind-config/shared-styles.css';
+@source "./book.jsx";
+@source "./book.html";
+
+@font-face {
+  font-family: Inter;
+  src: url('/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --font-inter: Inter;
+}

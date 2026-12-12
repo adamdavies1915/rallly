@@ -52,12 +52,15 @@ export function application(s: Scheduling) {
     next();
   });
   // A fragment keeps the invitation out of request URLs and proxy access logs.
-  const page=readFileSync(new URL('../public/book.html',import.meta.url),'utf8');
+  const page=readFileSync(new URL('../dist/public/book.html',import.meta.url),'utf8');
   app.get('/book',(_,res)=>{
-    res.set({'X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+    res.set({'X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
     res.send(page);
   });
-  app.get('/book.js',(_,res)=>res.type('js').send(readFileSync(new URL('../public/book.js',import.meta.url),'utf8')));
+  for(const asset of ['book.js','book.css','inter.woff2','inter-license.txt']){
+    const bytes=readFileSync(new URL('../dist/public/'+asset,import.meta.url));
+    app.get('/'+asset,(_,res)=>res.type(asset.slice(asset.lastIndexOf('.')+1)).send(bytes));
+  }
   const opaque=z.string().regex(/^[\w-]{43}$/);
   app.post('/book',express.json({limit:'1kb'}),async(req,res)=>{
     if(req.headers.origin!==issuerUrl.origin){res.sendStatus(403);return;}

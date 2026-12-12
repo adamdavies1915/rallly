@@ -34,3 +34,13 @@ Create a second Rallly key, replace `RALLLY_API_KEY`, redeploy MCP, verify `list
 5. Use `revoke_booking` to invalidate an unused link or release a pending reservation. Tell the candidate separately. A failed pre-send check can also be released. If delivery was attempted, verify Calendar directly before taking any further action.
 
 Only unambiguous responses from roster addresses are counted. The connector requires two definite votes, excludes visible calendar conflicts and favors fewer assigned interviews in this poll. Private calendars it cannot read depend on poll responses. One reservation blocks overlaps across the organizer's interview polls. The candidate link is private, not proof of identity. The organizer's own calendar must be free even when the organizer is not on the panel. Pending holds persist through the interview unless released. Use a single persistent instance. No automatic reminders or cancellation emails.
+
+## Booking page UI
+
+The candidate page imports Rallly’s React components and Tailwind theme from the adjacent `packages/ui` and `packages/tailwind-config` directories. Run `npm ci && npm run build && npm test` in `bikeeasy-mcp` before starting the server. Rebuild after changing shared styles or components. For Docker use the repository root as context so the shared packages are available.
+
+```sh
+docker build -f bikeeasy-mcp/Dockerfile --build-arg SOURCE_REVISION="$(git rev-parse HEAD)" -t bikeeasy-mcp .
+```
+
+The page follows the browser color scheme. Inter is served locally with its license at `/inter-license.txt`. The source link points to the build revision in the public fork.
