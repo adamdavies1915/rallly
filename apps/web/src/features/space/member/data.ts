@@ -257,3 +257,32 @@ export async function searchSpaceMembers({
     image: member.user.image ?? undefined,
   }));
 }
+
+// A Google identity must correspond to a current membership in the API key's
+// space. Neither an unaccepted invitation nor a matching domain is sufficient.
+export async function findConnectorMember(
+  spaceId: AuthorizedSpaceId,
+  identity: { email: string; sub: string } | { id: string },
+) {
+  return prisma.spaceMember.findFirst({
+    where: {
+      spaceId,
+      ...("id" in identity ? { id: identity.id } : {}),
+      user: {
+        emailVerified: true,
+        banned: false,
+        deletedAt: null,
+        isAnonymous: false,
+        ...("email" in identity
+          ? {
+              email: identity.email,
+              accounts: {
+                some: { provider: "google", providerAccountId: identity.sub },
+              },
+            }
+          : {}),
+      },
+    },
+    select: { id: true, userId: true },
+  });
+}
