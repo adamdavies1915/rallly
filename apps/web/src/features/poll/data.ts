@@ -1,5 +1,17 @@
 import "server-only";
 
+/** Space-scoped scheduling data. Never expose participant edit tokens or notes. */
+export async function getSchedulingResponses({ pollId, spaceId }: { pollId: string; spaceId: AuthorizedSpaceId }) {
+  return prisma.poll.findFirst({
+    where: { id: pollId, spaceId, deleted: false, deletedAt: null },
+    select: {
+      id: true, title: true, description: true, status: true, timeZone: true, kind: true,
+      options: { select: { id: true, startTime: true, duration: true }, orderBy: { startTime: "asc" } },
+      participants: { select: { id: true, name: true, email: true, votes: { select: { optionId: true, type: true } } } },
+    },
+  });
+}
+
 import type { PollStatus, Prisma, VoteType } from "@rallly/database";
 import { prisma } from "@rallly/database";
 import { shortUrl } from "@rallly/utils/absolute-url";

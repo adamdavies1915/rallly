@@ -17,7 +17,7 @@ import { apiError } from "./api-error";
 
 const LAST_USED_AT_WRITE_INTERVAL_MS = 60_000;
 
-type ApiKeyAuthEnv = {
+export type ApiKeyAuthEnv = {
   Variables: {
     apiAuth: {
       spaceId: AuthorizedSpaceId;
