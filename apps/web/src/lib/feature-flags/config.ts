@@ -39,9 +39,9 @@ export const featureFlagConfig: FeatureFlagConfig = {
   // limit and Redis is not required. Cloud runs many short-lived instances,
   // where a per-process counter is no limit at all, so it must use KV.
   inProcessRateLimit: isSelfHosted,
-  // The API launches cloud first; self-hosted gets it once the release
-  // channel carries the API host and its docs.
-  api: !isSelfHosted,
+  // Bike Easy fork: expose API key management for self-hosted organizers.
+  // API authentication, space ownership and rate limits remain enforced.
+  api: true,
   // Webhooks ride on the API capability: the dispatcher cron runs on the
   // cloud deployment and the docs live with the API reference.
   webhooks: !isSelfHosted,
