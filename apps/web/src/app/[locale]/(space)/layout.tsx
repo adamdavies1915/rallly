@@ -38,7 +38,13 @@ async function SpaceGate({ children }: { children: React.ReactNode }) {
           weekStart={user?.weekStart}
         >
           <TierProvider tier={space.tier}>
-            <SpaceProvider space={space}>
+            <SpaceProvider
+              space={{
+                ...space,
+                interviewsEnabled:
+                  space.id === process.env.BIKEEASY_INTERVIEW_SPACE_ID,
+              }}
+            >
               {children}
               <PayWall pricing={payWallPricing} />
               <OpenPollLimitDialog />

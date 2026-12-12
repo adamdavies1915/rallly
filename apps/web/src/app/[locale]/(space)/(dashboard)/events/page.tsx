@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { InterviewEvents } from "@/features/interviews/components/index-view";
 import { loadActiveSpace, loadEvents } from "@/features/space/loaders";
 import { loadSpaceMembers } from "@/features/space/member/loaders";
 import { getTranslation } from "@/i18n/server";
@@ -25,6 +27,12 @@ export default async function Page(props: {
     loadEvents({ status, q, member: visibleMember, page, pageSize }),
   ]);
 
+  const includeInterviews =
+    space.id === process.env.BIKEEASY_INTERVIEW_SPACE_ID &&
+    status === "upcoming" &&
+    !q &&
+    !member &&
+    page === 1;
   return (
     <EventsPage
       members={members.map(({ userId, name, image }) => ({
@@ -33,21 +41,36 @@ export default async function Page(props: {
         image,
       }))}
       list={
-        <EventsList
-          events={result.events.map((event) => ({
-            id: event.id,
-            title: event.title,
-            status: event.status,
-            start: event.start,
-            end: event.end,
-            allDay: event.allDay,
-            timeZone: event.timeZone,
-            conferencing: event.conferencing,
-            createdBy: event.createdBy,
-            attendeeCount: event.invites.length,
-          }))}
-          emptyState={<EventsEmptyState status={status} />}
-        />
+        <>
+          {includeInterviews ? (
+            <Suspense fallback={null}>
+              <InterviewEvents
+                empty={
+                  result.events.length ? null : (
+                    <EventsEmptyState status={status} />
+                  )
+                }
+              />
+            </Suspense>
+          ) : null}
+          <EventsList
+            events={result.events.map((event) => ({
+              id: event.id,
+              title: event.title,
+              status: event.status,
+              start: event.start,
+              end: event.end,
+              allDay: event.allDay,
+              timeZone: event.timeZone,
+              conferencing: event.conferencing,
+              createdBy: event.createdBy,
+              attendeeCount: event.invites.length,
+            }))}
+            emptyState={
+              includeInterviews ? null : <EventsEmptyState status={status} />
+            }
+          />
+        </>
       }
       page={page}
       hasNextPage={result.hasNextPage}

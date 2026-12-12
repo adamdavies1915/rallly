@@ -36,13 +36,10 @@ test.each([
   });
   const container = document.createElement("div");
   container.innerHTML = renderToStaticMarkup(view);
-  const link = container.querySelector(
-    'a[href="https://rallly-mcp.bikeeasy.org/organize"]',
-  );
+  const link = container.querySelector('a[href="/interviews"]');
   expect(Boolean(link)).toBe(showInterviews);
   if (showInterviews) {
     expect(link?.textContent).toBe("Interviews");
-    expect(link?.getAttribute("target")).toBe("_blank");
-    expect(link?.getAttribute("rel")).toContain("noopener");
+    expect(link?.hasAttribute("target")).toBe(false);
   }
 });

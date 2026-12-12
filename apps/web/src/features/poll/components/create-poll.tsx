@@ -119,10 +119,12 @@ const CreatePollActions = ({
 };
 
 export const CreatePoll = ({
+  interview = false,
   nav,
   conferencing,
   openPollUsage,
 }: {
+  interview?: boolean;
   nav?: React.ReactNode;
   conferencing?: ConferencingOptions | null;
   openPollUsage?: OpenPollUsage | null;
@@ -156,10 +158,10 @@ export const CreatePoll = ({
       conferencingProvider: "",
       conferencingUrl: "",
       conferencingLabel: "",
-      view: "month",
+      view: interview ? "week" : "month",
       options: [],
-      hideScores: false,
-      hideParticipants: false,
+      hideScores: interview,
+      hideParticipants: interview,
       requireParticipantEmail: true,
       enableComments: false,
       allowTentativeVotes: true,
@@ -185,12 +187,15 @@ export const CreatePoll = ({
     [setValue],
   );
 
-  const { clear } = useFormPersist("new-poll", {
-    storage: draftStorage,
-    watch: form.watch,
-    setValue: form.setValue,
-    onDataRestored: handleDataRestored,
-  });
+  const { clear } = useFormPersist(
+    interview ? "new-interview-week" : "new-poll",
+    {
+      storage: draftStorage,
+      watch: form.watch,
+      setValue: form.setValue,
+      onDataRestored: handleDataRestored,
+    },
+  );
 
   const makePoll = trpc.polls.make.useMutation();
 
@@ -252,10 +257,33 @@ export const CreatePoll = ({
         tabIndex={-1}
         className="mx-auto max-w-4xl px-3 lg:pt-6"
       >
+        {interview ? (
+          <p className="mb-4 text-muted-foreground text-sm">
+            Choose one-hour slots for the interview week. Board members vote
+            first. Candidates then choose a time with two available
+            interviewers.
+          </p>
+        ) : null}
         <form
           id="create-poll"
           onSubmit={form.handleSubmit(async (formData) => {
             const title = required(formData?.title.trim());
+            if (
+              interview &&
+              (formData.lockTimeZone ||
+                !formData.requireParticipantEmail ||
+                !formData.options.length ||
+                formData.options.some(
+                  (o) =>
+                    o.type !== "timeSlot" ||
+                    Date.parse(o.end) - Date.parse(o.start) !== 3600000,
+                ))
+            ) {
+              toast.error(
+                "Choose one-hour time slots, allow time zone conversion and require email addresses.",
+              );
+              return;
+            }
             const session = await createGuestIfNeeded();
             if (!session.ok) {
               toast.error(
@@ -300,6 +328,10 @@ export const CreatePoll = ({
               clear();
               form.reset();
               setCreatedPollId(res.data.id);
+              if (interview) {
+                router.push(`/interviews/${res.data.id}`);
+                return;
+              }
               setFlash(SHARE_POLL_FLASH_KEY, res.data.id);
               router.push(`/poll/${res.data.id}`);
             } else if (res.error.code === "OPEN_POLL_LIMIT_REACHED") {

@@ -21,7 +21,11 @@ import { Trans } from "@/i18n/client";
 import { getTranslation } from "@/i18n/server";
 import { getSession } from "@/lib/auth";
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ interview?: string }>;
+}) {
   const session = await getSession();
   const user = session?.user && !session.user.isGuest ? session.user : null;
   const userId = user?.id ?? null;
@@ -37,6 +41,10 @@ export default async function Page() {
     loadOptionalOpenPollUsage(),
   ]);
 
+  const interview =
+    !!space &&
+    space.id === process.env.BIKEEASY_INTERVIEW_SPACE_ID &&
+    (await searchParams).interview === "1";
   const primaryColor =
     space?.primaryColor &&
     isSpaceBrandingActive({
@@ -50,24 +58,33 @@ export default async function Page() {
     <div className="page-bg-gray-100 absolute inset-0 h-dvh scroll-pt-16 overflow-auto dark:bg-gray-900">
       {primaryColor ? <BrandStyle primaryColor={primaryColor} /> : null}
       <CreatePoll
-        conferencing={conferencing}
+        interview={interview}
+        conferencing={interview ? null : conferencing}
         openPollUsage={openPollUsage}
         nav={
           <Breadcrumb>
             <BreadcrumbList>
               <BreadcrumbItem>
                 <BreadcrumbLink
-                  render={<Link href="/polls" />}
+                  render={<Link href={interview ? "/interviews" : "/polls"} />}
                   className="flex items-center gap-x-2"
                 >
                   <BarChart2Icon className="size-4" />
-                  <Trans i18nKey="polls" defaults="Polls" />
+                  {interview ? (
+                    "Interviews"
+                  ) : (
+                    <Trans i18nKey="polls" defaults="Polls" />
+                  )}
                 </BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator />
               <BreadcrumbItem>
                 <BreadcrumbPage>
-                  <Trans i18nKey="newPoll" defaults="New poll" />
+                  {interview ? (
+                    "New interview week"
+                  ) : (
+                    <Trans i18nKey="newPoll" defaults="New poll" />
+                  )}
                 </BreadcrumbPage>
               </BreadcrumbItem>
             </BreadcrumbList>

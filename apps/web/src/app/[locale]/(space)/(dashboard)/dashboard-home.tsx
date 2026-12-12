@@ -1,6 +1,5 @@
 import { Tile, TileDescription, TileGrid, TileTitle } from "@rallly/ui/tile";
 import {
-  ArrowUpRightIcon,
   BarChart2Icon,
   CalendarIcon,
   CreditCardIcon,
@@ -157,15 +156,7 @@ export async function DashboardHome({
             </Tile>
 
             {showInterviews ? (
-              <Tile
-                render={
-                  <a
-                    href="https://rallly-mcp.bikeeasy.org/organize"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  />
-                }
-              >
+              <Tile render={<HoverPrefetchLink href="/interviews" />}>
                 <VideoIcon className="size-5 text-muted-foreground" />
                 <TileTitle>
                   <Trans
@@ -176,9 +167,6 @@ export async function DashboardHome({
                     defaults="Interviews"
                   />
                 </TileTitle>
-                <TileDescription>
-                  <ArrowUpRightIcon className="size-4" aria-hidden="true" />
-                </TileDescription>
               </Tile>
             ) : null}
           </TileGrid>

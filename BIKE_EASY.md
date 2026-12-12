@@ -16,3 +16,11 @@ When email login is off, **Get invite link** creates a pending invitation withou
 The sign-in allowlist is extended only for pending invitations or verified memberships in spaces owned by the verified INITIAL_ADMIN_EMAIL account. This requires registration to be enabled. Removing access prevents future sign-ins through that membership. It does not immediately revoke all browser sessions. Space access is checked separately. Guest voting stays available. Each accepted member can connect Claude using their own linked Google account. The connector checks membership through POST /api/bikeeasy/member before granting access.
 
 An Internal Google OAuth audience cannot authenticate outside accounts. Use an External Google web client for Rallly sign-in or configure transactional mail and enable email login for addresses without Google accounts. Keep the Google client secret in Coolify. The community build defaults to 100 seats per space, preserves installed license settings and does not activate white labeling.
+
+## Dashboard interviews
+
+The Bike Easy space uses **Interviews → New interview week** to collect board availability through Rallly's poll editor. Existing zoned polls with one-hour options also appear. Share the voting link with the board and use the Interviews tab to select the panel roster. Create candidate links and share them privately. No invitations are sent when links are created.
+
+The Interviews page reuses reservations in the scheduling service. Upcoming confirmed bookings appear privately in the organizer's Events view. They do not create a second public RSVP event. Finalizing a poll still schedules exactly one event, so leave interview weeks open until all reservations are handled. Calendar changes outside Rallly are not synchronized.
+
+Set BIKEEASY_INTERVIEW_SPACE_ID on Rallly and the same independently generated INTERVIEW_DASHBOARD_SECRET (at least 40 random characters) as a runtime-only secret on both apps. Roll out the scheduling service before the dashboard. All dashboard operations derive the user from the Rallly session and the service rechecks the Google identity and membership. Calendar sending remains behind the separate opt-in described in the connector README.

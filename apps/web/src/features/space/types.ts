@@ -6,6 +6,7 @@ import type { AuthorizedSpaceId } from "@/lib/tenant-scope";
 export type { AuthorizedSpaceId, SpaceContentScope } from "@/lib/tenant-scope";
 
 export type SpaceDTO = {
+  interviewsEnabled?: boolean;
   id: AuthorizedSpaceId;
   name: string;
   ownerId: string;

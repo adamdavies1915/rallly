@@ -7,6 +7,7 @@ import {
   CalendarIcon,
   HomeIcon,
   UsersIcon,
+  VideoIcon,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import React from "react";
@@ -73,6 +74,21 @@ export const useSpaceMenu = () => {
               icon: CalendarIcon,
               isActive: pathname === "/events",
             },
+            ...(space.interviewsEnabled
+              ? [
+                  {
+                    id: "interviews",
+                    label: t("bikeEasyInterviews", {
+                      defaultValue: "Interviews",
+                    }),
+                    href: "/interviews",
+                    icon: VideoIcon,
+                    isActive:
+                      pathname === "/interviews" ||
+                      pathname.startsWith("/interviews/"),
+                  },
+                ]
+              : []),
             ...(isCalendarsEnabled
               ? [
                   {
@@ -99,7 +115,7 @@ export const useSpaceMenu = () => {
         },
       ],
     }),
-    [pathname, t, isCalendarsEnabled, isAdmin],
+    [pathname, t, isCalendarsEnabled, isAdmin, space.interviewsEnabled],
   );
 
   return React.useMemo(
